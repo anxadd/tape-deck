@@ -17,9 +17,9 @@
 @font-face{font-family:Marker;src:url(fonts/permanent-marker-latin-400-normal.woff2)}
 @font-face{font-family:Barlow;font-weight:600;src:url(fonts/barlow-condensed-latin-600-normal.woff2)}
 *{box-sizing:border-box;margin:0;padding:0}
-html{background:#15100d}
-body{min-height:100vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);background:radial-gradient(ellipse 90% 60% at 45% 28%,#6b4a37,#38251b 45%,#15100d 100%);overflow-x:hidden;-webkit-tap-highlight-color:transparent}
-canvas{display:block;width:100%;touch-action:pan-y;user-select:none;-webkit-user-select:none;outline:0}
+html{height:100%;background:#15100d;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0;background:radial-gradient(ellipse 90% 60% at 45% 28%,#6b4a37,#38251b 45%,#15100d 100%);overflow:hidden;-webkit-tap-highlight-color:transparent}
+canvas{position:absolute;left:env(safe-area-inset-left,0px);top:env(safe-area-inset-top,0px);width:calc(100% - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));height:calc(100% - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));touch-action:none;user-select:none;-webkit-user-select:none;outline:0}
 #msg{position:fixed;inset:0;display:grid;place-content:center;color:#e9dcc6;font:600 17px Barlow,system-ui,sans-serif;text-align:center;padding:30px;pointer-events:none}
 #sr{position:fixed;left:8px;right:8px;bottom:8px;display:flex;flex-wrap:wrap;gap:6px;opacity:0;pointer-events:none}
 #sr:focus-within{opacity:1}

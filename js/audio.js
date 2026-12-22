@@ -67,6 +67,14 @@ const Sound = (() => {
     crackle.gain.setTargetAtTime(playing && S.mode === 'radio' ? 1 : 0, t, .06);
   };
 
+  // Mains hum: swells as the transformer wakes, then settles to almost nothing
+  S.setPower = on => {
+    if (!ac) return; const t = ac.currentTime;
+    if (!S.hum) { S.hum = G(0); for (const [f, v] of [[50, .5], [100, .5], [150, .16], [300, .05]]) { const o = ac.createOscillator(); o.frequency.value = f; o.start(); chain(o, G(v), S.hum) } S.hum.connect(master) }
+    const g = S.hum.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+    if (on) { thump(.02, 62, .7, .35); g.linearRampToValueAtTime(.07, t + .5); g.linearRampToValueAtTime(.05, t + 2.4); g.setTargetAtTime(.0035, t + 2.4, 1.1) } else { g.setTargetAtTime(0, t, .18); ring(.02, 74, .12, .5) }
+  };
+
   // ---- playback: speed runs up through the pinch roller, sags when power is cut ----
   const RAMP = .055;
   let cur = null;
@@ -85,7 +93,7 @@ const Sound = (() => {
     src.playbackRate.cancelScheduledValues(t);
     if (coast) { src.playbackRate.setTargetAtTime(.02, t, coast); g.gain.setTargetAtTime(0, t + coast * 1.6, coast * .6); src.stop(t + coast * 5) }
     else { src.playbackRate.setTargetAtTime(.3, t, .03); g.gain.setTargetAtTime(0, t + .02, .02); src.stop(t + .16) }
-    return Math.min(cur ? cur.dur : 1e9, p + coast);
+    return p + coast;
   };
 
   // ---- mechanical noises ----
@@ -122,9 +130,10 @@ const Sound = (() => {
     power() { burst(0, 2100, 4, .8, .03); ring(0, 3100, .05, .08); thump(.004, 210, .5, .05) },
     button() { burst(0, 2500, 3, .4, .03); thump(.01, 190, .3, .05) },
     reset() { click(0, .5); for (let i = 1; i < 9; i++) burst(i * .035, 3600, 5, .16, .015) },
+    strike(v) { burst(0, 5200, 3, .1 * v, .02); ring(0, 100, .05 * v, .09); burst(.01, 1900, 6, .05 * v, .05) },
     detent() { burst(0, 4200, 6, .1, .012) },
   };
-  S.fx = k => { if (ac) FX[k]() };
+  S.fx = (k, v) => { if (ac) FX[k](v) };
 
   let wind = null;
   S.wind = dir => {

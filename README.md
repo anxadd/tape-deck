@@ -2,8 +2,12 @@
 
 A realistic 3D cassette recorder that runs in the browser and installs on your phone.
 
-![Tape Deck](icons/screenshot.jpg)
+![Tape Deck as a boombox](icons/screenshot-wide.jpg)
 
+<img src="icons/screenshot.jpg" width="270" alt="Tape Deck on a phone">
+
+- Fits any screen with no scrolling: a tall recorder on phones, a boombox on wide screens
+- Starts switched off, and the lamps flicker and warm up like an old machine
 - Latching keys, moving heads and pinch rollers, a swinging door, cassettes you can swap
 - VU meters, spectrum display, geared tape counter, power switch, volume knob
 - Clean, stadium and radio sound
