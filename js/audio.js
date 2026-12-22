@@ -1,8 +1,8 @@
 setTimeout(() => { const m = document.getElementById("msg"); if (m) m.textContent = "Still loading. If nothing shows up, this browser may have 3D graphics (WebGL) turned off." }, 15000);
 // ---------- Sound: music chain, room effects, tape noise and every mechanical noise ----------
 const Sound = (() => {
-  let ac, master, music, input, buses = {}, noise, hiss, crackle, motor, wowGain;
-  const S = { an: [], low: null, volume: .8, mode: 'clean' };
+  let ac, master, music, input, up, dull, fade, bass, treble, buses = {}, noise, hiss, crackle, motor, wowGain;
+  const S = { an: [], low: null, volume: .8, mode: 'clean', wear: 0, tone: { bass: 0, treble: 0 } };
   const G = v => { const g = ac.createGain(); g.gain.value = v; return g };
   const F = (type, f, q, gain) => { const n = ac.createBiquadFilter(); n.type = type; n.frequency.value = f; if (q) n.Q.value = q; if (gain) n.gain.value = gain; return n };
   const chain = (...n) => n.reduce((a, b) => (a.connect(b), b));
@@ -13,12 +13,12 @@ const Sound = (() => {
     ac = S.ac = new (window.AudioContext || window.webkitAudioContext)();
     master = G(S.volume);
     chain(master, ac.createDynamicsCompressor(), ac.destination);
-    music = G(1); music.connect(master);
-    const up = G(1), split = ac.createChannelSplitter(2); up.channelCount = 2; up.channelCountMode = 'explicit';
+    music = G(1); bass = F('lowshelf', 160, 0, S.tone.bass * 11 || .001); treble = F('highshelf', 4200, 0, S.tone.treble * 11 || .001); fade = G(1); chain(music, bass, treble, fade, master);
+    up = G(1); const split = ac.createChannelSplitter(2); up.channelCount = 2; up.channelCountMode = 'explicit';
     chain(music, up, split);
     for (let i = 0; i < 2; i++) { S.an[i] = ac.createAnalyser(); S.an[i].fftSize = 1024; S.an[i].smoothingTimeConstant = .6; split.connect(S.an[i], i) }
     S.low = ac.createAnalyser(); S.low.fftSize = 256; chain(music, F('lowpass', 130), S.low);
-    input = G(1);
+    input = G(1); dull = F('lowpass', 18000, .5); dull.connect(input);
     for (const m of ['clean', 'stadium', 'radio']) { buses[m] = G(m === S.mode ? 1 : 0); input.connect(buses[m]) }
 
     chain(buses.clean, F('highshelf', 9000, 0, -3), music);
@@ -63,7 +63,7 @@ const Sound = (() => {
   S.setMotor = (on, playing) => {
     if (!ac) return; const t = ac.currentTime;
     motor.gain.setTargetAtTime(on ? .012 : 0, t, on ? .15 : .3);
-    hiss.gain.setTargetAtTime(playing && S.mode !== 'radio' ? .004 : 0, t, .06);
+    hiss.gain.setTargetAtTime(playing && S.mode !== 'radio' ? .004 + S.wear * .009 : 0, t, .06);
     crackle.gain.setTargetAtTime(playing && S.mode === 'radio' ? 1 : 0, t, .06);
   };
 
@@ -75,6 +75,37 @@ const Sound = (() => {
     if (on) { thump(.02, 62, .7, .35); g.linearRampToValueAtTime(.07, t + .5); g.linearRampToValueAtTime(.05, t + 2.4); g.setTargetAtTime(.0035, t + 2.4, 1.1) } else { g.setTargetAtTime(0, t, .18); ring(.02, 74, .12, .5) }
   };
 
+  S.setTone = (k, v) => { S.tone[k] = v; if (ac) (k === 'bass' ? bass : treble).gain.setTargetAtTime(v * 11, ac.currentTime, .03) };
+  S.setFade = v => { if (ac) fade.gain.setTargetAtTime(v, ac.currentTime, .3); S.fadeV = v };
+  // Worn tape: more wow and flutter, duller top end, more hiss
+  S.setWear = w => { S.wear = w; if (!ac) return; wowGain.gain.setTargetAtTime(1 + w * 5, ac.currentTime, .1); dull.frequency.setTargetAtTime(18000 * Math.pow(.32, w), ac.currentTime, .1) };
+
+  // ---- FM radio: live streams faded against static by how close the needle is ----
+  let fm = null; S.fmState = 'off';
+  const fmLoad = direct => {
+    const st = fm.st, tok = ++fm.tok, el = direct ? fm.b : fm.a; fm.direct = direct; fm.ready = false; S.fmState = 'tuning'; fm.a.removeAttribute('src'); fm.b.removeAttribute('src'); fm.a.load(); fm.b.load();
+    const bad = () => { if (tok !== fm.tok) return; if (!direct) { st.direct = true; fmLoad(true) } else { fm.tok++; S.fmState = 'none'; fmMix() } };
+    el.onplaying = () => { if (tok === fm.tok) { fm.ready = true; S.fmState = direct ? 'direct' : 'ok'; fmMix() } }; el.onerror = bad; el.onwaiting = null;
+    el.src = st.u; const p = el.play(); if (p) p.catch(e => { if (e.name === 'NotAllowedError' && tok === fm.tok) S.fmState = 'tap' }); setTimeout(() => { if (!fm.ready) bad() }, 14000);
+  };
+  const fmMix = () => { if (!fm) return; const t = ac.currentTime, k = fm.on && fm.ready ? fm.k : 0; fm.g.gain.setTargetAtTime(fm.direct ? 0 : k * .8, t, .05); fm.b.volume = Math.min(1, k * S.volume * S.volume * (S.fadeV ?? 1)); fm.sg.gain.setTargetAtTime(fm.on ? .1 * (1 - k) + .0015 : 0, t, .05); fm.wg.gain.setTargetAtTime(fm.on && fm.near > .02 && fm.near < .9 ? .012 * fm.near : 0, t, .04) };
+  S.fmPower = on => {
+    if (!ac) return; if (!fm) { if (!on) return; const a = new Audio(), b = new Audio(); a.crossOrigin = 'anonymous'; a.preload = b.preload = 'none'; fm = { a, b, g: G(0), sg: G(0), wg: G(0), o: ac.createOscillator(), tok: 0, k: 0, near: 0, st: null };
+      chain(ac.createMediaElementSource(a), fm.g, input); chain(loop(noise), F('bandpass', 1900, .35), fm.sg, input); fm.o.start(); chain(fm.o, fm.wg, input) }
+    fm.on = on; if (!on) { fm.tok++; fm.st = null; fm.ready = false; fm.a.pause(); fm.b.pause(); fm.a.removeAttribute('src'); fm.b.removeAttribute('src'); S.fmState = 'off' } fmMix() };
+  S.fmTune = (st, k, off) => { if (!fm || !fm.on) return; fm.k = k; fm.near = k; fm.o.frequency.setTargetAtTime(120 + Math.abs(off) * 9000, ac.currentTime, .03); if (st !== fm.st) { fm.st = st; if (st) fmLoad(!!st.direct); else { fm.tok++; fm.ready = false; fm.a.pause(); fm.b.pause(); S.fmState = 'static' } } fmMix() };
+  S.fmMix = () => fmMix(); S.fmUnlock = () => { if (fm && fm.on && fm.st && S.fmState === 'tap') fmLoad(fm.direct) };
+
+  // ---- recording from the microphone ----
+  let rec = null;
+  S.recOpen = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+  S.recStart = stream => {
+    const src = ac.createMediaStreamSource(stream), g = G(1.3), out = ac.createMediaStreamDestination(), lim = ac.createDynamicsCompressor(); chain(src, F('highpass', 60), g, lim, out); lim.connect(up); // meters follow the voice, speakers stay silent
+    const m = new MediaRecorder(out.stream), chunks = []; m.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }; m.start(500); rec = { m, chunks, lim, stream, src };
+  };
+  S.recPause = p => { if (rec && rec.m.state !== 'inactive') { if (p && rec.m.state === 'recording') rec.m.pause(); if (!p && rec.m.state === 'paused') rec.m.resume() } };
+  S.recStop = () => new Promise(r => { const c = rec; rec = null; if (!c) return r(null); c.m.onstop = () => { c.lim.disconnect(); c.src.disconnect(); c.stream.getTracks().forEach(t => t.stop()); r(new Blob(c.chunks, { type: c.m.mimeType || 'audio/webm' })) }; if (c.m.state === 'inactive') c.m.onstop(); else c.m.stop() });
+
   // ---- playback: speed runs up through the pinch roller, sags when power is cut ----
   const RAMP = .055;
   let cur = null;
@@ -82,7 +113,7 @@ const Sound = (() => {
     S.halt();
     const src = ac.createBufferSource(), g = G(1), t = ac.currentTime + .01;
     src.buffer = buf; src.playbackRate.setValueAtTime(.3, t); src.playbackRate.setTargetAtTime(1, t, RAMP);
-    wowGain.connect(src.playbackRate); chain(src, g, input); src.start(t, pos);
+    wowGain.connect(src.playbackRate); chain(src, g, dull); src.start(t, pos);
     cur = { src, g, t, pos, dur: buf.duration }; const me = cur;
     src.onended = () => { if (cur === me) { cur = null; onend() } };
   };
@@ -116,6 +147,7 @@ const Sound = (() => {
   const click = (d, a = 1) => { burst(d, 3200, 2, .5 * a, .025); burst(d, 900, 3, .6 * a, .05); thump(d, 140, .45 * a, .07) };
   const FX = {
     play() { click(0); ring(0, 1870, .03, .12); click(.09, .8); burst(.1, 300, 1, .25, .25) },
+    rec() { click(0, .9); click(.06, .7); thump(.02, 120, .5, .1) },
     stop() { thump(0, 110, .8, .12); burst(0, 700, 1.5, .8, .08); click(.07, .5) },
     pause() { click(0, .6); burst(.03, 5000, 4, .25, .03) },
     rew() { click(0, .8); burst(.05, 1500, 2, .3, .08) },
@@ -131,6 +163,10 @@ const Sound = (() => {
     button() { burst(0, 2500, 3, .4, .03); thump(.01, 190, .3, .05) },
     reset() { click(0, .5); for (let i = 1; i < 9; i++) burst(i * .035, 3600, 5, .16, .015) },
     strike(v) { burst(0, 5200, 3, .1 * v, .02); ring(0, 100, .05 * v, .09); burst(.01, 1900, 6, .05 * v, .05) },
+    flip() { burst(0, 1500, 1, .15, .25); burst(.28, 2100, 3, .2, .05) },
+    chew() { for (let i = 0; i < 16; i++) burst(i * .055 + Math.random() * .03, 700 + Math.random() * 2600, 3, .25 + Math.random() * .3, .05); thump(.15, 90, .6, .3); thump(.55, 70, .5, .3) },
+    ratchet() { burst(0, 2300, 5, .3, .018); burst(.012, 900, 4, .2, .02) },
+    deny() { thump(0, 130, .5, .06); burst(0, 1100, 3, .4, .04) },
     detent() { burst(0, 4200, 6, .1, .012) },
   };
   S.fx = (k, v) => { if (ac) FX[k](v) };
@@ -168,12 +204,8 @@ const Sound = (() => {
     const P=3,A=new Float32Array(N*P),B=new Float32Array(N*P);for(let p=0;p<P;p++){A.set(L,p*N);B.set(R,p*N)}
     const f=sr*6;for(let i=0;i<f;i++){const v=i/f;A[N*P-1-i]*=v;B[N*P-1-i]*=v}
     postMessage([id,A,B],[A.buffer,B.buffer])}`;
-  S.compose = (songs, done) => {
-    const w = new Worker(URL.createObjectURL(new Blob([compose], { type: 'text/javascript' })));
-    w.onmessage = e => { const [id, L, R] = e.data; S.raw[id] = [L, R]; done(id) };
-    songs.forEach((s, i) => w.postMessage([i, s]));
-  };
-  S.raw = [];
-  S.buffer = id => { const r = S.raw[id]; if (!r || !ac) return null; const b = ac.createBuffer(2, r[0].length, 32000); b.copyToChannel(r[0], 0); b.copyToChannel(r[1], 1); S.raw[id] = null; return b };
+  let worker = null; const waiting = {};
+  // compose(id, song, done): hands back a finished stereo buffer
+  S.compose = (id, song, done) => { if (waiting[id]) return; waiting[id] = done; if (!worker) { worker = new Worker(URL.createObjectURL(new Blob([compose], { type: 'text/javascript' }))); worker.onmessage = e => { const [k, L, R] = e.data, b = ac.createBuffer(2, L.length, 32000); b.copyToChannel(L, 0); b.copyToChannel(R, 1); const f = waiting[k]; delete waiting[k]; f(b) } } worker.postMessage([id, song]) };
   return S;
 })();

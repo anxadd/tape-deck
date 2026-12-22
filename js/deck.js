@@ -34,7 +34,7 @@ Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 13, bottom: -13, nea
 
 const rig = new THREE.Group(); scene.add(rig);
 // Each block of the machine is a group of its own, so the same parts can be laid out as a tall recorder or a wide boombox
-const SEC = {}; for (const k of ['head', 'bay', 'vuL', 'vfd', 'vuR', 'ctrl', 'keys', 'rack', 'spkL', 'spkR']) rig.add(SEC[k] = new THREE.Group());
+const SEC = {}; for (const k of ['head', 'bay', 'vuL', 'vfd', 'vuR', 'ctrl', 'keys', 'rack', 'spkL', 'spkR', 'tune', 'util']) rig.add(SEC[k] = new THREE.Group());
 let P = rig; // the block being built
 
 // ---------- helpers ----------
@@ -93,12 +93,14 @@ const cabinet = new THREE.Group(); rig.add(cabinet);
 const shadeTex = tex(256, 256, (g, w, h) => { g.filter = 'blur(12px)'; g.fillStyle = 'rgba(0,0,0,.85)'; g.fillRect(26, 26, w - 52, h - 52) });
 const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: shadeTex, transparent: true, depthWrite: false })); shade.position.set(.9, -1, -6.4); scene.add(shade);
 const printM = std({ transparent: true, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false });
+const glowM = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }); // the same lettering, lit, for night mode
 const buildCabinet = L => {
   cabinet.traverse(o => { if (o.isMesh && o.geometry !== screwG && o.geometry !== slotG) o.geometry.dispose() }); cabinet.clear(); printM.map?.dispose();
   const { PW, PH } = L, off = k => SEC[k].position, H = (k, w, h, r, x, y) => hole(w, h, r, x + off(k).x, y + off(k).y);
   const face = rr(PW, PH, .18), sr = 1.36 * L.spk;
   face.holes.push(H('bay', BAY[2], BAY[3], .22, BAY[0], BAY[1]), H('vuL', VUW, VUH, .16, -VUX, VUY), H('vuR', VUW, VUH, .16, VUX, VUY), H('vfd', 2.66, VUH, .16, 0, VUY),
-    H('keys', 8.9, 2.72, .16, 0, -3.02), H('ctrl', 1.12, .5, .07, -3.72, .06), disc(sr, L.spkL[0], L.spkL[1]), disc(sr, L.spkR[0], L.spkR[1]), ...RACK.map(y => H('rack', 7.86, .64, .08, 0, y)), ...[-3.72, -2.17, -.62].map(x => H('ctrl', 1.36, .5, .07, x, -.84)));
+    H('keys', 8.9, 2.72, .16, 0, -3.02), H('ctrl', 1.12, .5, .07, -3.72, .06), disc(sr, L.spkL[0], L.spkL[1]), disc(sr, L.spkR[0], L.spkR[1]), ...RACK.map(y => H('rack', 7.86, .64, .08, 0, y)), ...[-3.72, -2.17, -.62].map(x => H('ctrl', 1.36, .5, .07, x, -.84)), H('ctrl', .92, .42, .06, -1.5, .06), H('ctrl', .92, .42, .06, -.44, .06),
+    H('tune', 7.5, .86, .1, -.64, 0), H('tune', 1.06, .6, .08, 3.86, 0), H('util', .95, .42, .06, -.66, .12), H('util', .95, .42, .06, .66, .12));
   mesh(ext(face, .34, .045, 3, 24), M.panel, cabinet);
   for (const s of [-1, 1]) { const m = mesh(new RoundedBoxGeometry(.5, PH + .34, 5.6, 5, .13), woodM, cabinet, s * (PW / 2 + .25), 0, -2.44); if (s > 0) m.rotation.z = PI }
   for (const s of [-1, 1]) mesh(new THREE.BoxGeometry(PW, .2, 5), woodM, cabinet, 0, s * (PH / 2 + .02), -2.9);
@@ -114,27 +116,25 @@ const buildCabinet = L => {
   }
   shade.scale.set(PW + 6.5, PH + 6.5, 1);
   // silkscreen printing
-  const K = L.wide ? min(148, 4000 / PW) : 170;
-  printM.map = tex(PW * K | 0, PH * K | 0, g => {
+  const print = (K, lit) => tex(PW * K | 0, PH * K | 0, g => {
     let ox = 0, oy = 0; const at = k => { ox = off(k).x; oy = off(k).y }, X = x => (x + ox + PW / 2) * K, Y = y => (PH / 2 - y - oy) * K;
-    const T = (s, x, y, size, o = {}) => { g.fillStyle = o.c || '#1d1a17'; g.font = o.cond ? COND.replace('%', size * K) : `${size * K}px ${MICH}`; g.letterSpacing = (o.sp || 0) * K + 'px'; g.textAlign = o.a || 'center'; g.textBaseline = 'middle'; g.fillText(s, X(x) + (o.a ? 0 : (o.sp || 0) * K / 2), Y(y)) };
-    const line = (x1, y1, x2, y2, w = .014, c = '#1d1a17') => { g.strokeStyle = c; g.lineWidth = w * K; g.beginPath(); g.moveTo(X(x1), Y(y1)); g.lineTo(X(x2), Y(y2)); g.stroke() };
+    const T = (s, x, y, size, o = {}) => { g.fillStyle = lit ? (o.c ? '#ff7a4a' : '#ffc27a') : o.c || '#1d1a17'; g.font = o.cond ? COND.replace('%', size * K) : `${size * K}px ${MICH}`; g.letterSpacing = (o.sp || 0) * K + 'px'; g.textAlign = o.a || 'center'; g.textBaseline = 'middle'; g.fillText(s, X(x) + (o.a ? 0 : (o.sp || 0) * K / 2), Y(y)) };
+    const line = (x1, y1, x2, y2, w = .014, c = '#1d1a17') => { g.strokeStyle = lit ? (c === '#1d1a17' ? '#ffc27a' : '#ff7a4a') : c; g.lineWidth = w * K; g.beginPath(); g.moveTo(X(x1), Y(y1)); g.lineTo(X(x2), Y(y2)); g.stroke() };
     at('head'); T('STEREO CASSETTE RECORDER', -4.18, 9.58, .19, { a: 'left', sp: .045, cond: 1 });
     T('POWER', 2.2, 9.98, .19, { sp: .03, cond: 1 }); T('ON', 3.4, 10.26, .16, { cond: 1, a: 'left' }); T('OFF', 3.4, 9.7, .16, { cond: 1, a: 'left' });
     at('vuL'); T('LEFT', -VUX, .72, .175, { cond: 1, sp: .05 }); at('vuR'); T('RIGHT', VUX, .72, .175, { cond: 1, sp: .05 }); at('vfd'); T('PEAK SPECTRUM', 0, .72, .175, { cond: 1, sp: .05 });
     at('ctrl'); T('TAPE COUNTER', -4.3, .43, .165, { cond: 1, sp: .03, a: 'left' }); T('RESET', -2.62, .43, .165, { cond: 1, sp: .03 });
-    [['CLEAN', -3.72], ['STADIUM', -2.17], ['RADIO', -.62]].forEach(([s, x]) => T(s, x, -1.27, .19, { cond: 1, sp: .03 }));
-    line(-1.95, -.36, .04, -.36); T('ACOUSTICS', -.95, -.18, .165, { cond: 1, sp: .03 });
+    [['CLEAN', -3.72], ['STADIUM', -2.17], ['OLD RADIO', -.62]].forEach(([s, x]) => T(s, x, -1.27, .19, { cond: 1, sp: .03 }));
+    T('TAPE', -1.5, .43, .165, { cond: 1, sp: .03 }); T('FM', -.44, .43, .165, { cond: 1, sp: .03 });
+    for (const [n, y] of [['BASS', .19], ['TREBLE', -.82]]) { for (let i = 0; i <= 10; i++) { const a = (225 - i * 27) * PI / 180, r2 = i === 5 ? .46 : .43; line(.98 + cos(a) * .39, y + sin(a) * .39, .98 + cos(a) * r2, y + sin(a) * r2, i === 5 ? .026 : .014) } T(n, .98, y - .43, .14, { cond: 1, sp: .02 }) }
     // volume scale
     for (let i = 0; i <= 40; i++) { const a = (225 - i * 6.75) * PI / 180, big = i % 4 === 0, r1 = .9, r2 = big ? 1.01 : .955, q = i > 34 ? '#b52b12' : '#1d1a17'; line(3.02 + cos(a) * r1, -.45 + sin(a) * r1, 3.02 + cos(a) * r2, -.45 + sin(a) * r2, big ? .028 : .014, q); if (i % 8 === 0 && i !== 16 && i !== 24 || i === 0) T(String(i / 4), 3.02 + cos(a) * 1.15, -.45 + sin(a) * 1.13, .175, { cond: 1, c: q }) }
     T('VOLUME', 3.02, -1.4, .175, { cond: 1, sp: .05 });
-    if (L.badge) { ox = 0; oy = L.badge + 9.06;
-    T('HI-FI', 0, -8.75, .27, { sp: .03 }); T('TWO-WAY STEREO', 0, -9.17, .18, { cond: 1, sp: .03 }); T('4.76 CM/SEC', 0, -9.43, .18, { cond: 1, sp: .03 });
-    line(-.95, -8.98, .95, -8.98);
-    g.strokeStyle = '#1d1a17'; g.lineWidth = .014 * K; g.strokeRect(X(-1.12), Y(-8.46), 2.24 * K, 1.2 * K); }
+    at('util'); T('HI-FI', 0, .58, .2, { sp: .03 }); T('NIGHT', -.66, -.28, .165, { cond: 1, sp: .03 }); T('SLEEP', .66, -.28, .165, { cond: 1, sp: .03 });
     if (L.wide) { at('rack'); T('CASSETTES', 0, -4.36, .2, { cond: 1, sp: .06 }) }
   });
-  printM.needsUpdate = true; mesh(new THREE.PlaneGeometry(PW, PH), printM, cabinet, 0, 0, .004, false);
+  const K = L.wide ? min(148, 4000 / PW) : 170; printM.map = print(K, false); glowM.map?.dispose(); glowM.map = print(K * .6, true); glowM.needsUpdate = true;
+  printM.needsUpdate = true; mesh(new THREE.PlaneGeometry(PW, PH), printM, cabinet, 0, 0, .004, false); mesh(new THREE.PlaneGeometry(PW, PH), glowM, cabinet, 0, 0, .006, false, false);
 };
 P = SEC.head;
 {
@@ -203,17 +203,17 @@ const LABELS = [
   (g, w, h, t) => { g.fillStyle = '#e4e8e6'; g.fillRect(0, 0, w, h); g.save(); g.beginPath(); g.rect(0, h * .32, w, h * .56); g.clip(); ['#27435a', '#3d647c', '#6890a0', '#9db9bf'].forEach((c, i) => { g.fillStyle = c; g.fillRect(0, h * (.32 + i * .14), w, h * .15) }); g.strokeStyle = 'rgba(235,244,244,.4)'; g.lineWidth = 3; for (let i = -10; i < 60; i++) { g.beginPath(); g.moveTo(i * 26, h * .3); g.lineTo(i * 26 - 60, h * .9); g.stroke() } g.restore() },
   (g, w, h, t) => { g.fillStyle = '#f4f2ea'; g.fillRect(0, 0, w, h); g.fillStyle = '#d8392a'; g.fillRect(0, h * .88, w, h * .12); g.strokeStyle = '#a9b9c9'; g.lineWidth = 2; for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(20, h * (.36 + i * .11)); g.lineTo(w - 20, h * (.36 + i * .11)); g.stroke() } }];
 const fit = (g, s, x, y, size, W, font) => { g.font = `${size}px ${font}`; const m = g.measureText(s).width; if (m > W) { if (W / m < .62) { while (s.length > 4 && g.measureText(s + '…').width > W / .62) s = s.slice(0, -1); s += '…' } g.save(); g.translate(x, y); g.scale(W / g.measureText(s).width, 1); g.fillText(s, 0, 0); g.restore() } else g.fillText(s, x, y) };
-const drawLabel = (t, i, name, tag) => { const g = t.g, w = g.canvas.width, h = g.canvas.height; LABELS[i](g, w, h);
-  g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = '#1d1a17'; g.letterSpacing = '0px'; g.font = `78px ${MICH}`; g.fillText('A', 34, 118);
+const drawLabel = (t, i, name, tag, side) => { const g = t.g, w = g.canvas.width, h = g.canvas.height; LABELS[i](g, w, h);
+  g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = '#1d1a17'; g.letterSpacing = '0px'; g.font = `78px ${MICH}`; g.fillText(side, 34, 118);
   g.strokeStyle = 'rgba(60,50,40,.45)'; g.lineWidth = 2; for (const y of [.215, .29]) { g.beginPath(); g.moveTo(140, h * y); g.lineTo(w - 40, h * y); g.stroke() }
   g.fillStyle = ['#1f2f73', '#2a2320', '#1d3c4c', '#1b2a80'][i]; fit(g, name, 156, h * .19, 84, w - 330, HAND);
   g.fillStyle = '#1d1a17'; g.font = `24px ${MICH}`; g.fillText(tag, 34, h * .965); g.textAlign = 'right'; g.fillText(i === 3 ? 'TYPE I' : 'TYPE II', w - 34, h * .965);
   const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,.08)'); gr.addColorStop(1, 'rgba(60,40,20,.12)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); t.needsUpdate = true };
 const SPINE = ['#c93f1c', '#ef9130', '#3d647c', '#d8392a'];
-const drawSpine = (t, i, name, tag) => { const g = t.g, w = g.canvas.width, h = g.canvas.height; g.fillStyle = '#f1e8d3'; g.fillRect(0, 0, w, h); g.fillStyle = SPINE[i]; g.fillRect(0, 0, 70, h); g.fillRect(w - 150, 0, 150, h); g.fillStyle = '#fff'; g.font = `26px ${MICH}`; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText('A', 35, h / 2 + 2); g.fillText(tag, w - 75, h / 2 + 2); g.textAlign = 'left'; g.fillStyle = '#22265c'; fit(g, name, 96, h / 2 + 3, 54, w - 270, HAND); t.needsUpdate = true };
+const drawSpine = (t, i, name, tag, side) => { const g = t.g, w = g.canvas.width, h = g.canvas.height; g.fillStyle = '#f1e8d3'; g.fillRect(0, 0, w, h); g.fillStyle = SPINE[i]; g.fillRect(0, 0, 70, h); g.fillRect(w - 150, 0, 150, h); g.fillStyle = '#fff'; g.font = `26px ${MICH}`; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(side, 35, h / 2 + 2); g.fillText(tag, w - 75, h / 2 + 2); g.textAlign = 'left'; g.fillStyle = '#22265c'; fit(g, name, 96, h / 2 + 3, 54, w - 270, HAND); t.needsUpdate = true };
 
 const makeTape = (i, name, tag, shell) => {
-  const g = group(P), o = { g, i, name, tag };
+  const g = group(P), o = { g, i, name, tag, side: 'A' };
   const s = rr(CW, CH, .24); s.holes.push(pill(), ...(shell.transparent ? [] : []));
   const body = mesh(ext(s, CT, .06, 3, 16), shell, g, 0, 0, CT / 2);
   const tz = new THREE.Shape(); tz.moveTo(-2.62, -CH / 2 + .02); tz.lineTo(2.62, -CH / 2 + .02); tz.lineTo(2.36, -1.5); tz.lineTo(-2.36, -1.5); tz.closePath();
@@ -236,13 +236,13 @@ const makeTape = (i, name, tag, shell) => {
   mesh(new THREE.BoxGeometry(4.2, .012, .36), packM, g, 0, -CH / 2 - .004, 0, false);
   for (const x of [-3.3, 3.3]) mesh(cyl(.17, .4, 20), M.white, g, x, -2.0, 0, false);
   o.wind = p => { const f2 = FULL * FULL, h2 = HUB * HUB; o.rL = sqrt(f2 - p * (f2 - h2)); o.rR = sqrt(h2 + p * (f2 - h2)); o.reels[0].pk.scale.set(o.rL, o.rL, 1); o.reels[1].pk.scale.set(o.rR, o.rR, 1) };
-  o.relabel = (n = o.name) => { o.name = n; drawLabel(o.label, i, n, tag); drawSpine(o.spine, i, n, tag) }; o.relabel(); o.wind(0); return o;
+  o.relabel = (n = o.name) => { o.name = n; drawLabel(o.label, i, n, tag, o.side); drawSpine(o.spine, i, n, tag, o.side) }; o.relabel(); o.wind(0); return o;
 };
 const tapes = [
   makeTape(0, 'Night Drive', 'C-60', std({ color: '#1b1918', roughness: .42 })),
   makeTape(1, 'Sunny Side', 'C-60', phy({ color: '#d9741c', roughness: .12, transparent: true, opacity: .42, clearcoat: 1, clearcoatRoughness: .08 })),
   makeTape(2, 'Rainy Day', 'C-90', std({ color: '#d9d6cc', roughness: .4 })),
-  makeTape(3, 'Your song here', 'C-46', std({ color: '#3a3f45', roughness: .4 }))];
+  makeTape(3, 'Your tapes', 'C-46', std({ color: '#3a3f45', roughness: .4 }))];
 
 // rack
 P = SEC.rack;
@@ -251,7 +251,7 @@ RACK.forEach(y => { well(7.84, .74, 5.4, 0, y, -.05); mesh(new THREE.BoxGeometry
 P = SEC.bay;
 // ---------- door ----------
 const door = group(P, 0, DOORY, 0);
-const DH = 6.16;
+const DH = 6.16; let windowLight;
 {
   const f = rr(8.8, DH, .2, 0, DH / 2); f.holes.push(hole(8.14, DH - .62, .16, 0, DH / 2 + .02));
   mesh(ext(f, .16, .04, 3), std({ color: '#2a2724', metalness: .9, roughness: .3 }), door, 0, 0, .05);
@@ -260,12 +260,20 @@ const DH = 6.16;
   mesh(new THREE.PlaneGeometry(8.0, .44), new THREE.MeshBasicMaterial({ map: pr, transparent: true, depthWrite: false }), door, 0, .58, .012, false, false);
   // streaks of window light on the glass
   const st = tex(512, 384, (g, w, h) => { const q = (x, k, a) => { const l = g.createLinearGradient(x, 0, x + k, 0); l.addColorStop(0, `rgba(255,255,255,${a})`); l.addColorStop(1, `rgba(255,255,255,${a * .25})`); g.fillStyle = l; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + k, 0); g.lineTo(x + k - 190, h); g.lineTo(x - 190, h); g.fill() }; q(150, 110, .065); q(275, 22, .045); q(470, 60, .035) });
-  mesh(planar(new THREE.ShapeGeometry(rr(8.14, DH - .62, .16, 0, DH / 2 + .02)), 8.14, DH - .62, 0, DH / 2 + .02), new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), door, 0, 0, .014, false, false);
+  mesh(planar(new THREE.ShapeGeometry(rr(8.14, DH - .62, .16, 0, DH / 2 + .02)), 8.14, DH - .62, 0, DH / 2 + .02), windowLight = new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), door, 0, 0, .014, false, false);
   // carrier rails that hold the cassette
   for (const s of [-1, 1]) { mesh(new RoundedBoxGeometry(.2, 4.4, .95, 2, .05), M.black, door, s * 3.93, 3.4, -.6); mesh(new THREE.BoxGeometry(.05, 1.3, .3), M.steel, door, s * 3.83, 4.2, -.28) }
   for (const s of [-1, 1]) mesh(new RoundedBoxGeometry(.55, .1, .8, 2, .03), M.black, door, s * 3.45, .95, -.62);
   for (const s of [-1, 1]) screw(door, s * 4.24, .16, .06, .8), screw(door, s * 4.24, DH - .16, .06, .8);
 }
+// ---------- stations. Bangladeshi ones sit at their real frequencies ----------
+const Z = 'https://stream.zeno.fm/', STATIONS = [
+  { f: 88.0, n: 'Radio Foorti', u: 'https://radiofoorti.fm/api/stream' }, { f: 89.6, n: 'Radio Today', u: 'https://stream-285.surfernetwork.com/8wv4d8g4344tv' }, { f: 90.4, n: 'Dhaka FM', u: 'https://play.dhakafm904.com/;' },
+  { f: 91.6, n: 'Peoples Radio', u: 'https://s3.myradiostream.com:14498/listen.mp3' }, { f: 92.4, n: 'Radio Shadhin', u: Z + 'eabgu655puquv' }, { f: 92.8, n: 'Radio Bhumi', u: Z + 'be5bqmk1k18uv' },
+  { f: 94.4, n: 'Mellow Bangla', u: 'https://radio.mellowbangla.com/stream' }, { f: 96.0, n: 'Rajshahi FM', u: Z + 'nxfshdayjrdvv' }, { f: 97.6, n: 'Radio GoonGoon', u: 'https://audio.streamcast.xyz/listen/radiogoongoon/radio.mp3' },
+  { f: 99.2, n: 'Radio Paradise', u: 'https://stream.radioparadise.com/mp3-128' }, { f: 100.8, n: 'Paradise Mellow', u: 'https://stream.radioparadise.com/mellow-128' }, { f: 102.4, n: 'Paradise Rock', u: 'https://stream.radioparadise.com/rock-128' },
+  { f: 104.0, n: 'SomaFM Groove Salad', u: 'https://ice1.somafm.com/groovesalad-128-mp3' }, { f: 105.6, n: 'SomaFM 80s', u: 'https://ice1.somafm.com/u80s-128-mp3' }, { f: 107.2, n: 'KEXP Seattle', u: 'https://kexp.streamguys1.com/kexp160.aac' }];
+
 // ---------- VU meters ----------
 const VUA = f => (-46 + 92 * f) * PI / 180; // needle law: deflection follows voltage, like the real thing
 const vuFrac = db => Math.pow(10, db / 20) / Math.pow(10, 3 / 20);
@@ -290,7 +298,7 @@ const vus = [-1, 1].map(s => { P = s < 0 ? SEC.vuL : SEC.vuR;
   screw(P, x, VUY - .82, z + .25, .8, .4, false);
   const bz = rr(VUW, VUH, .16); bz.holes.push(hole(VUW - .2, VUH - .2, .1, 0, 0)); mesh(ext(bz, .3, .04), M.gloss, P, x, VUY, -.03);
   mesh(ext(rr(VUW - .16, VUH - .16, .1), .04, .01), M.glass, P, x, VUY, -.08, false, false);
-  return { n, sh, faceM, a: 0, v: 0 };
+  return { n, sh, faceM, a: 0, v: 0, glow: glow(P, x, VUY, .12, 5.4, '#ffab3a') };
 });
 
 // ---------- fluorescent spectrum display ----------
@@ -298,12 +306,13 @@ const VF = { w: 480, h: 354, bars: new Float32Array(12), peak: new Float32Array(
 P = SEC.vfd; VF.t = tex(VF.w, VF.h, () => { }); well(2.7, VUH + .04, .5, 0, VUY, -.05);
 mesh(new THREE.PlaneGeometry(2.66, VUH), new THREE.MeshBasicMaterial({ map: VF.t, toneMapped: false }), P, 0, VUY, -.3, false, false);
 { const bz = rr(2.66, VUH, .16); bz.holes.push(hole(2.46, VUH - .2, .1, 0, 0)); mesh(ext(bz, .26, .04), M.gloss, P, 0, VUY, -.03); mesh(ext(rr(2.5, VUH - .16, .1), .04, .01), M.glass, P, 0, VUY, -.08, false, false) }
-const drawVFD = (icon, time) => {
+const vfdGlow = glow(P, 0, VUY, .12, 4.4, '#4affd0');
+const drawVFD = (icon, time, foot) => {
   const g = VF.t.g, { w, h, on } = VF; g.globalCompositeOperation = 'source-over'; g.shadowBlur = 0; g.fillStyle = '#050a0a'; g.fillRect(0, 0, w, h);
   g.fillStyle = 'rgba(70,130,120,.07)'; for (let y = 0; y < h; y += 5) g.fillRect(0, y, w, 1);
   const X0 = 40, BW = 26, GAP = 34, N = 14, Y0 = h - 78, SH = 10.5, C = i => i > 11 ? [255, 92, 52] : [96, 255, 214];
   for (let b = 0; b < 12; b++) { const lit = VF.bars[b] * N, pk = min(N - 1, floor(VF.peak[b] * N)); for (let i = 0; i < N; i++) { const a = on * (i === pk && VF.peak[b] > .04 ? 1 : clamp(lit - i)); const [r, G, B] = C(i); g.fillStyle = `rgba(${r},${G},${B},${.055 + a * .945})`; g.fillRect(X0 + b * GAP, Y0 - i * (SH + 4), BW, SH) } }
-  g.fillStyle = `rgba(96,255,214,${.06 + on * .9})`; g.font = COND.replace('%', 30); g.textAlign = 'center'; g.textBaseline = 'middle';['60', '250', '1k', '4k', '12k'].forEach((s, i) => g.fillText(s, X0 + BW / 2 + i * 2.75 * GAP, h - 40));
+  g.fillStyle = `rgba(96,255,214,${.06 + on * .9})`; g.font = COND.replace('%', 30); g.textAlign = 'center'; g.textBaseline = 'middle';if (foot && on > .3) { g.font = COND.replace('%', 36); fit(g, foot, w / 2, h - 38, 36, w - 70, 'Barlow, "Arial Narrow", sans-serif') } else ['60', '250', '1k', '4k', '12k'].forEach((s, i) => g.fillText(s, X0 + BW / 2 + i * 2.75 * GAP, h - 40));
   if (on > .02) { g.globalAlpha = on; g.textAlign = 'right'; g.font = COND.replace('%', 40); g.fillText(time, w - 38, 42); g.textAlign = 'left'; g.fillText(icon, 40, 42); g.globalAlpha = 1;
     g.globalCompositeOperation = 'lighter'; g.globalAlpha = .4 * on; g.filter = 'blur(6px)'; g.drawImage(g.canvas, 0, 0); g.filter = 'none'; g.globalAlpha = 1 }
   VF.t.needsUpdate = true;
@@ -326,35 +335,63 @@ const modeBtns = ['clean', 'stadium', 'radio'].map((id, i) => { const x = -3.72 
   mesh(new RoundedBoxGeometry(1.26, .4, .7, 4, .06), M.steel, g, 0, 0, -.1); const lens = mesh(new RoundedBoxGeometry(1.0, .16, .1, 3, .04), m, g, 0, 0, .25, false);
   return { id, g, m, x: 0, v: 0, lamp: 0, glow: glow(P, x, -.84, .32, 2.2, '#ff9a34') } });
 
-// ---------- volume knob ----------
-const knob = group(P, 3.02, -.45, 0), KR = .92; knob.scale.setScalar(.8);
-const knobTurn = group(knob);
-{
+// ---------- knobs: volume, bass, treble ----------
+const KR = .92;
+const spun = tex(1024, 1024, (g, w) => { const c = w / 2, cg = g.createConicGradient(-.9, c, c), k = [[0, 250], [.09, 150], [.2, 205], [.27, 138], [.42, 175], [.5, 252], [.6, 150], [.7, 200], [.78, 135], [.92, 180], [1, 250]]; k.forEach(([p, v]) => cg.addColorStop(p, `rgb(${v},${v - 2},${v - 7})`)); g.fillStyle = cg; g.fillRect(0, 0, w, w); for (let r = 2; r < c; r += 1.4) { const v = rnd(); g.strokeStyle = v < .5 ? `rgba(0,0,0,${v * .16})` : `rgba(255,255,255,${(v - .5) * .2})`; g.lineWidth = 1; g.beginPath(); g.arc(c, c, r, 0, TAU); g.stroke() } });
+const spunG = planar(new THREE.CircleGeometry(.79, 72), 1.58, 1.58), spunM = std({ map: spun, metalness: .72, roughness: .34 }), pointerM = std({ color: '#c9331a', roughness: .35, emissive: '#ff4a20', emissiveIntensity: 0 });
+const makeKnob = (x, y, size) => {
+  const knob = group(P, x, y, 0); knob.scale.setScalar(size); const knobTurn = group(knob);
   mesh(lathe([[.9, 0], [1.03, 0], [1.03, .03], [1, .06], [.9, .06]], 64), M.black, knob);
   const s = new THREE.Shape(), n = 72; for (let i = 0; i <= n * 2; i++) { const a = i / (n * 2) * TAU, r = i % 2 ? KR : KR - .035; s[i ? 'lineTo' : 'moveTo'](cos(a) * r, sin(a) * r) } mesh(ext(s, .62, .03, 2), M.steel, knobTurn, 0, 0, .68);
   mesh(lathe([[.87, .66], [.86, .74], [.8, .78], [.77, .76]], 96), M.chrome, knobTurn);
   // spun cap: its highlights stay with the light while the knob turns, as on real turned aluminium
-  const spun = tex(1024, 1024, (g, w) => { const c = w / 2, cg = g.createConicGradient(-.9, c, c), k = [[0, 250], [.09, 150], [.2, 205], [.27, 138], [.42, 175], [.5, 252], [.6, 150], [.7, 200], [.78, 135], [.92, 180], [1, 250]]; k.forEach(([p, v]) => cg.addColorStop(p, `rgb(${v},${v - 2},${v - 7})`)); g.fillStyle = cg; g.fillRect(0, 0, w, w); for (let r = 2; r < c; r += 1.4) { const v = rnd(); g.strokeStyle = v < .5 ? `rgba(0,0,0,${v * .16})` : `rgba(255,255,255,${(v - .5) * .2})`; g.lineWidth = 1; g.beginPath(); g.arc(c, c, r, 0, TAU); g.stroke() } });
-  mesh(planar(new THREE.CircleGeometry(.79, 72), 1.58, 1.58), std({ map: spun, metalness: .72, roughness: .34 }), knob, 0, 0, .762, false);
+  mesh(spunG, spunM, knob, 0, 0, .762, false);
   mesh(lathe([[.25, .765], [.23, .775], [.2, .77], [0, .775]], 40), M.chrome, knob);
-  mesh(new RoundedBoxGeometry(.07, .4, .03, 2, .012), M.red, knobTurn, 0, .56, .775, false);
+  mesh(new RoundedBoxGeometry(.07, .4, .03, 2, .012), pointerM, knobTurn, 0, .56, .775, false);
   mesh(new THREE.BoxGeometry(.06, .02, .5), M.red, knobTurn, 0, KR - .005, .4, false);
-}
+  return { knob, turn: knobTurn, x: .5 };
+};
+const { knob, turn: knobTurn } = makeKnob(3.02, -.45, .8), bassKnob = makeKnob(.98, .19, .35), trebleKnob = makeKnob(.98, -.82, .35);
+
+// ---------- small lamp buttons ----------
+const lampBtn = (sec, id, x, y, w, color, glowColor = color) => {
+  P = SEC[sec]; well(w, .42, .7, x, y, -.05); const g = group(P, x, y, 0), m = phy({ color: '#7a4012', roughness: .3, emissive: color, emissiveIntensity: 0, clearcoat: .6, clearcoatRoughness: .15 });
+  mesh(new RoundedBoxGeometry(w - .08, .33, .7, 4, .05), M.steel, g, 0, 0, -.1); mesh(new RoundedBoxGeometry(w - .32, .12, .1, 3, .035), m, g, 0, 0, .25, false);
+  return { id, g, m, x: 0, v: 0, lamp: 0, held: false, glow: glow(P, x, y, .32, 1.7, glowColor) } };
+const srcBtns = [lampBtn('ctrl', 'tape', -1.5, .06, .92, '#ffb454'), lampBtn('ctrl', 'fm', -.44, .06, .92, '#ffb454')];
+const nightBtn = lampBtn('util', 'night', -.66, .12, .95, '#6aa8ff'), sleepBtn = lampBtn('util', 'sleep', .66, .12, .95, '#ffb454');
+
+// ---------- FM tuner: lit dial, red needle, thumbwheel ----------
+P = SEC.tune;
+const FM_X = f => -4.12 + (f - 87.5) / 21 * 6.96;
+const dialTex = tex(1500, 172, (g, w, h) => {
+  const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, '#d98f2c'); l.addColorStop(.35, '#ffdf96'); l.addColorStop(1, '#f0b04a'); g.fillStyle = l; g.fillRect(0, 0, w, h);
+  const X = f => (FM_X(f) + .64 + 3.75) / 7.5 * w; g.fillStyle = g.strokeStyle = '#2a1606'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let f = 88; f <= 108.01; f += .5) { const big = Math.abs(f % 4) < .01, mid = Math.abs(f % 1) < .01; g.lineWidth = big ? 5 : 2.5; g.beginPath(); g.moveTo(X(f), 114); g.lineTo(X(f), big ? 82 : mid ? 92 : 101); g.stroke(); if (big) { g.font = COND.replace('%', 50); g.fillText(String(Math.round(f)), X(f), 52) } }
+  g.lineWidth = 3; g.beginPath(); g.moveTo(X(87.5), 114); g.lineTo(X(108.5), 114); g.stroke();
+  g.fillStyle = '#b8250e'; for (const s of STATIONS) { g.beginPath(); g.arc(X(s.f), 134, 8, 0, TAU); g.fill() }
+});
+well(7.54, .9, .5, -.64, 0, -.05); const dialM = new THREE.MeshBasicMaterial({ map: dialTex }); mesh(new THREE.PlaneGeometry(7.5, .86), dialM, P, -.64, 0, -.34, false, false);
+const tuneNeedle = group(P, 0, 0, -.22); mesh(new THREE.BoxGeometry(.05, .84, .03), std({ color: '#d32a10', emissive: '#ff3010', emissiveIntensity: .7, roughness: .4 }), tuneNeedle, 0, 0, 0, false); mesh(new THREE.PlaneGeometry(.06, .84), needleShadowM, tuneNeedle, .06, 0, -.1, false, false);
+{ const bz = rr(7.5, .86, .1); bz.holes.push(hole(7.36, .72, .06, 0, 0)); mesh(ext(bz, .28, .03), M.gloss, P, -.64, 0, -.03); mesh(ext(rr(7.4, .76, .06), .04, .01), M.glass, P, -.64, 0, -.07, false, false) }
+const dialGlow = glow(P, -.64, 0, .15, 1, '#ffb040'); dialGlow.scale.set(11, 3.2, 1);
+well(1.1, .64, 1.6, 3.86, 0, -.05);
+const wheel = group(P, 3.86, 0, -.62); { const s = new THREE.Shape(), n = 56; for (let i = 0; i <= n * 2; i++) { const q = i / (n * 2) * TAU, r = i % 2 ? .8 : .755; s[i ? 'lineTo' : 'moveTo'](cos(q) * r, sin(q) * r) } const g = ext(s, .5, .04, 2); g.translate(0, 0, .25); g.rotateX(PI / 2); mesh(g, M.steel, wheel) }
 
 P = SEC.keys;
 // ---------- piano keys ----------
 well(8.94, 2.78, 1.3, 0, -3.02, -.05);
-const KEYS = ['rew', 'play', 'ff', 'stop', 'pause', 'eject'], NAMES = { rew: 'REWIND', play: 'PLAY', ff: 'F.FWD', stop: 'STOP', pause: 'PAUSE', eject: 'EJECT' };
-const keyIcon = { play: 'M-30-40L44 0-30 40Z', rew: 'M0-36V36L-56 0ZM56-36V36L0 0Z', ff: 'M0-36V36L56 0ZM-56-36V36L0 0Z', stop: 'M-34-34H34V34H-34Z', pause: 'M-36-38H-10V38H-36ZM10-38H36V38H10Z', eject: 'M0-42L46 10H-46ZM-46 24H46V42H-46Z' };
+const KEYS = ['rec', 'rew', 'play', 'ff', 'stop', 'pause', 'eject'], NAMES = { rec: 'REC', rew: 'REWIND', play: 'PLAY', ff: 'F.FWD', stop: 'STOP', pause: 'PAUSE', eject: 'EJECT' };
+const KW = 1.182, KP = 1.255, keyIcon = { rec: 'M-36 0A36 36 0 1 0 36 0A36 36 0 1 0-36 0Z', play: 'M-30-40L44 0-30 40Z', rew: 'M0-36V36L-56 0ZM56-36V36L0 0Z', ff: 'M0-36V36L56 0ZM-56-36V36L0 0Z', stop: 'M-34-34H34V34H-34Z', pause: 'M-36-38H-10V38H-36ZM10-38H36V38H10Z', eject: 'M0-42L46 10H-46ZM-46 24H46V42H-46Z' };
 const keyG = (() => { // side profile (depth, height) swept across the width
   const s = new THREE.Shape(); s.moveTo(-.9, 0); s.lineTo(.12, 0); s.quadraticCurveTo(.2, -.02, .22, -.12); s.bezierCurveTo(.26, -.8, .3, -1.35, .62, -2.0); s.quadraticCurveTo(.69, -2.2, .6, -2.34); s.quadraticCurveTo(.52, -2.44, .38, -2.44); s.lineTo(-.9, -2.44); s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: 1.38 - .09, bevelEnabled: true, bevelThickness: .045, bevelSize: .045, bevelOffset: -.045, bevelSegments: 3, curveSegments: 18 }); g.translate(0, 0, -(1.38 - .09) / 2); g.rotateY(PI / 2); g.scale(1, 1, 1);
+  const g = new THREE.ExtrudeGeometry(s, { depth: KW - .09, bevelEnabled: true, bevelThickness: .045, bevelSize: .045, bevelOffset: -.045, bevelSegments: 3, curveSegments: 18 }); g.translate(0, 0, -(KW - .09) / 2); g.rotateY(PI / 2); g.scale(1, 1, 1);
   // after the turn, depth (x) points to -z; flip it to face the viewer
-  g.rotateY(PI); return planar(g, 1.38, 2.44, 0, -1.22) })();
-const keys = KEYS.map((id, i) => { const t = tex(414, 732, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, 'rgba(70,64,56,.55)'); l.addColorStop(.12, 'rgba(70,64,56,.0)'); g.fillStyle = l; g.fillRect(0, 0, w, h);
-    g.save(); g.translate(w / 2, h * .43); g.scale(1.3, 1.3); const p = new Path2D(keyIcon[id]); g.fillStyle = 'rgba(255,255,255,.9)'; g.translate(0, 3); g.fill(p); g.translate(0, -3); g.fillStyle = id === 'play' ? '#a81f0a' : '#191614'; g.fill(p); g.restore();
-    g.fillStyle = '#191614'; g.font = COND.replace('%', 74); g.letterSpacing = '4px'; g.textAlign = 'center'; g.fillText(NAMES[id], w / 2 + 2, h * .7) });
-  const p = group(P, -3.66 + i * 1.464, -1.8, -.02); mesh(keyG, std({ color: '#dcd8cf', map: t, metalnessMap: t, metalness: .92, roughness: .27 }), p); return { id, p, a: 0, v: 0, latched: false, held: false } });
+  g.rotateY(PI); return planar(g, KW, 2.44, 0, -1.22) })();
+const keys = KEYS.map((id, i) => { const face = lit => tex(lit ? 178 : 355, lit ? 366 : 732, (g, w, h) => { if (lit) { g.scale(.5, .5); w *= 2; h *= 2 } g.fillStyle = lit ? '#000' : '#fff'; g.fillRect(0, 0, w, h); const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, 'rgba(70,64,56,.55)'); l.addColorStop(.12, 'rgba(70,64,56,.0)'); g.fillStyle = l; if (!lit) g.fillRect(0, 0, w, h);
+    g.save(); g.translate(w / 2, h * .43); g.scale(1.2, 1.2); const p = new Path2D(keyIcon[id]); const red = id === 'play' || id === 'rec'; if (!lit) { g.fillStyle = 'rgba(255,255,255,.9)'; g.translate(0, 3); g.fill(p); g.translate(0, -3) } g.fillStyle = lit ? red ? '#ff5a2a' : '#ffc27a' : red ? '#a81f0a' : '#191614'; g.fill(p); g.restore();
+    g.fillStyle = lit ? '#ffc27a' : '#191614'; g.font = COND.replace('%', 74); g.letterSpacing = '4px'; g.textAlign = 'center'; g.fillText(NAMES[id], w / 2 + 2, h * .7) }), t = face(false);
+  const p = group(P, (i - 3) * KP, -1.8, -.02), m = std({ color: '#dcd8cf', map: t, metalnessMap: t, metalness: .92, roughness: .27, emissive: '#ffffff', emissiveMap: face(true), emissiveIntensity: 0 }); mesh(keyG, m, p); return { id, p, m, a: 0, v: 0, latched: false, held: false } });
 
 // ---------- speakers ----------
 const paper = tex(512, 512, (g, w) => { const c = w / 2; g.fillStyle = '#45403b'; g.fillRect(0, 0, w, w); for (let r = 4; r < c; r += 9) { g.strokeStyle = `rgba(0,0,0,${.18 + rnd() * .2})`; g.lineWidth = 2; g.beginPath(); g.arc(c, c, r, 0, TAU); g.stroke() } for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(${rnd() < .5 ? '255,240,220' : '0,0,0'},${rnd() * .1})`; g.fillRect(rnd() * w, rnd() * w, 2, 1 + rnd() * 3) } });
@@ -369,18 +406,28 @@ P = rig;
 
 // ---------- layouts ----------
 // Tall: the recorder grows or shrinks to the shape of the phone. Wide: the same parts as a boombox.
+// ---------- the pencil and the chewed tape ----------
+const pencil = group(rig), pencilIn = group(pencil); pencil.visible = false;
+{ const yel = std({ color: '#e9a81c', roughness: .35 }), Z = (g, z) => { g.rotateX(PI / 2); g.translate(0, 0, z); return g };
+  mesh(Z(new THREE.CylinderGeometry(.2, .2, 3.1, 6), 2.1), yel, pencilIn); mesh(Z(new THREE.CylinderGeometry(.2, .06, .5, 24), .3), std({ color: '#e3c092', roughness: .8 }), pencilIn); mesh(Z(new THREE.CylinderGeometry(.06, .012, .16, 12), -.02), M.gloss, pencilIn);
+  mesh(Z(new THREE.CylinderGeometry(.205, .205, .32, 24), 3.8), M.brass, pencilIn); mesh(Z(new THREE.CylinderGeometry(.19, .19, .34, 24), 4.12), std({ color: '#d9756b', roughness: .8 }), pencilIn); pencilIn.rotation.set(-.95, 0, 0) }
+const RN = 90, ribbonG = new THREE.BufferGeometry(); ribbonG.setAttribute('position', new THREE.BufferAttribute(new Float32Array((RN + 1) * 6), 3)); { const ix = []; for (let i = 0; i < RN; i++) { const k = i * 2; ix.push(k, k + 1, k + 2, k + 1, k + 3, k + 2) } ribbonG.setIndex(ix) }
+const ribbon = new THREE.Mesh(ribbonG, std({ color: '#6b4028', metalness: .5, roughness: .28, side: THREE.DoubleSide })); ribbon.castShadow = true; ribbon.frustumCulled = false; ribbon.visible = false; rig.add(ribbon);
+const shapeRibbon = s => { const p = ribbonG.attributes.position; for (let i = 0; i <= RN; i++) { const u = i / RN, e = Math.pow(sin(PI * u), .8), x = mix(-1.0, 1.1, u) + s * e * (.75 * sin(u * 15 + 1) + .4 * sin(u * 31)), y = -CH / 2 - s * e * (2.3 + .6 * sin(u * 21) + .3 * cos(u * 37)), z = .1 + s * e * (.35 + .45 * sin(u * 12)), q = s * 2.6 * sin(u * 17 + .6), wx = sin(q) * .19, wz = cos(q) * .19; p.setXYZ(i * 2, x - wx, y, z - wz); p.setXYZ(i * 2 + 1, x + wx, y, z + wz) } p.needsUpdate = true; ribbonG.computeVertexNormals() };
+
 const layoutFor = aspect => {
   if (aspect > 1) { // laptop, PC, or a phone on its side
     const PW = 27.9, PH = 13, handle = aspect < 1.98;
-    return { key: 'wide' + handle, wide: true, handle, PW, PH, spk: 2.45, spkL: [-9.3, -2.1], spkR: [9.3, -2.1], fov: 17, viewW: 29, viewH: handle ? 15.15 : 13.6, midY: handle ? .8 : 0,
-      pos: { head: [-9.35, -4.4], ctrl: [-9.3, 3.75], vuL: [0, 3.17], vfd: [0, 3.17], vuR: [0, 3.17], bay: [0, -5.76], keys: [0, -1.48], rack: [9.3, 10.1] } };
+    return { key: 'wide' + handle, wide: true, handle, PW, PH, spk: 2.12, spkL: [-9.3, -2.82], spkR: [9.3, -2.82], fov: 17, viewW: 29, viewH: handle ? 15.15 : 13.6, midY: handle ? .8 : 0,
+      pos: { head: [-9.35, -4.4], ctrl: [-9.3, 3.75], vuL: [0, 3.17], vfd: [0, 3.17], vuR: [0, 3.17], bay: [0, -5.76], keys: [0, -1.48], rack: [9.3, 10.3], tune: [9.3, 1.75], util: [-9.3, 1.32] } };
   }
-  const viewW = 10.4, want = clamp(viewW / aspect - .55, 20, 25), PH = Math.round(want * 20) / 20, spk = PH >= 21.5 ? 1 : mix(.5, 1, (PH - 20) / 1.5);
+  const viewW = 10.4, want = clamp(viewW / aspect - .5, 20.9, 25.5), PH = Math.round(want * 20) / 20, spk = clamp((PH - .32 - 18.22 - 7 * .16) / 3.04, .45, 1);
   // stack the blocks from the top and share out whatever height is left as even gaps
-  const blocks = [['head', 10.62, 9.44], [['bay'], 9.3, 3.06], [['vuL', 'vfd', 'vuR'], 2.81, .62], [['ctrl'], .54, -1.52], [['keys'], -1.66, -4.38], [['rack'], -4.66, -7.49], ['spk', 1.52 * spk, -1.52 * spk]];
-  const used = blocks.reduce((s, x) => s + x[1] - x[2], 0), gap = (PH - .32 - used) / 6, pos = {}; let y = PH / 2 - .13, sy = 0;
+  const blocks = [['head', 10.62, 9.44], [['bay'], 9.3, 3.06], [['vuL', 'vfd', 'vuR'], 2.81, .62], [['tune'], .5, -.5], [['ctrl'], .54, -1.52], [['keys'], -1.66, -4.38], [['rack'], -4.66, -7.49], ['spk', 1.52 * spk, -1.52 * spk]];
+  const used = blocks.reduce((s, x) => s + x[1] - x[2], 0), gap = (PH - .32 - used) / 7, pos = {}; let y = PH / 2 - .13, sy = 0;
   for (const [k, t, b] of blocks) { if (k === 'spk') sy = y - t; else for (const n of [].concat(k)) pos[n] = [0, y - t]; y -= t - b + gap }
-  return { key: 'tall' + PH, wide: false, PW: 9.46, PH, spk, spkL: [-SPX, sy], spkR: [SPX, sy], badge: sy, fov: 24, viewW, viewH: PH + .5, midY: 0, pos };
+  pos.util = [0, sy - .12];
+  return { key: 'tall' + PH, wide: false, PW: 9.46, PH, spk, spkL: [-SPX, sy], spkR: [SPX, sy], fov: 24, viewW, viewH: PH + .5, midY: 0, pos };
 };
 let LAY = null;
 const applyLayout = aspect => {
@@ -392,35 +439,50 @@ const applyLayout = aspect => {
   return true;
 };
 // ---------- the machine ----------
+const TUNE = (bpm, key, decay, drums, chords, mel) => ({ bpm, key, decay, drums, chords, mel });
 const SONGS = [
-  { bpm: 92, key: 0, decay: 2.2, drums: 1, chords: [[57, 60, 64, 67], [53, 57, 60, 64], [48, 52, 55, 59], [55, 59, 62, 65]], mel: [76, 0, 72, 74, 76, 79, 74, 0, 72, 0, 69, 72, 76, 0, 72, 0, 67, 0, 71, 72, 76, 74, 72, 0, 74, 0, 71, 67, 69, 71, 74, 0] },
-  { bpm: 120, key: 5, decay: 4.5, drums: 1.3, chords: [[48, 52, 55, 60], [55, 59, 62, 67], [57, 60, 64, 69], [53, 57, 60, 65]], mel: [72, 76, 79, 76, 74, 71, 74, 0, 72, 76, 81, 79, 77, 0, 72, 74, 76, 0, 79, 84, 83, 79, 74, 0, 76, 72, 69, 72, 77, 76, 74, 0] },
-  { bpm: 68, key: -4, decay: 1.1, drums: .25, chords: [[57, 60, 64, 67], [50, 53, 57, 60], [55, 59, 62, 65], [48, 52, 55, 59]], mel: [76, 0, 0, 72, 74, 0, 0, 69, 71, 0, 74, 0, 72, 0, 0, 0, 69, 0, 72, 0, 77, 0, 74, 0, 71, 0, 0, 67, 72, 0, 0, 0] }];
-Sound.compose(SONGS, () => wake());
-tapes.forEach(t => { t.pos = 0; t.buf = null; t.angle = [0, 0]; t.seat = 'rack' });
+  { A: ['Night Drive', TUNE(92, 0, 2.2, 1, [[57, 60, 64, 67], [53, 57, 60, 64], [48, 52, 55, 59], [55, 59, 62, 65]], [76, 0, 72, 74, 76, 79, 74, 0, 72, 0, 69, 72, 76, 0, 72, 0, 67, 0, 71, 72, 76, 74, 72, 0, 74, 0, 71, 67, 69, 71, 74, 0])],
+    B: ['City Lights', TUNE(104, 2, 3, 1.1, [[53, 57, 60, 64], [55, 59, 62, 65], [52, 55, 59, 62], [57, 60, 64, 67]], [69, 72, 76, 0, 74, 72, 71, 0, 67, 71, 74, 0, 72, 71, 69, 0, 69, 72, 77, 76, 0, 74, 72, 0, 71, 74, 79, 77, 76, 0, 0, 0])] },
+  { A: ['Sunny Side', TUNE(120, 5, 4.5, 1.3, [[48, 52, 55, 60], [55, 59, 62, 67], [57, 60, 64, 69], [53, 57, 60, 65]], [72, 76, 79, 76, 74, 71, 74, 0, 72, 76, 81, 79, 77, 0, 72, 74, 76, 0, 79, 84, 83, 79, 74, 0, 76, 72, 69, 72, 77, 76, 74, 0])],
+    B: ['Beach Day', TUNE(132, 0, 5, 1.2, [[48, 52, 55, 60], [53, 57, 60, 65], [55, 59, 62, 67], [48, 52, 55, 60]], [79, 76, 72, 76, 77, 0, 81, 77, 79, 83, 79, 74, 76, 72, 67, 0, 72, 76, 79, 84, 81, 77, 72, 0, 74, 79, 83, 79, 84, 0, 72, 0])] },
+  { A: ['Rainy Day', TUNE(68, -4, 1.1, .25, [[57, 60, 64, 67], [50, 53, 57, 60], [55, 59, 62, 65], [48, 52, 55, 59]], [76, 0, 0, 72, 74, 0, 0, 69, 71, 0, 74, 0, 72, 0, 0, 0, 69, 0, 72, 0, 77, 0, 74, 0, 71, 0, 0, 67, 72, 0, 0, 0])],
+    B: ['Last Train Home', TUNE(76, -2, 1.4, .35, [[57, 60, 64, 67], [52, 55, 59, 62], [53, 57, 60, 64], [52, 56, 59, 62]], [72, 0, 71, 69, 67, 0, 0, 64, 69, 0, 72, 76, 74, 0, 71, 0, 72, 0, 76, 74, 71, 0, 67, 0, 65, 0, 69, 72, 71, 0, 68, 0])] }];
+const songLen = t => floor(32000 * 60 / SONGS[t.i][t.side][1].bpm * 32) * 3 / 32000;
 
-const D = { power: false, run: null, cur: 0, busy: false, queued: null, doorOpen: false, doorA: 0, doorV: 0, speed: 0, motor: 0, lamp: 0, led: 0, count: 0, countV: 0, resetting: false, bat: { x: -1, v: 0 }, reset: { x: 0, v: 0, held: false }, bridge: { x: 0, v: 0 }, pinch: { x: 0, v: 0 }, volume: .8, knob: .8, cap: 0, engage: 0, files: [], track: 0, loading: false };
+// things the deck remembers between visits
+const MEM = { volume: .8, bass: .5, treble: .5, mode: 'clean', night: false, freq: 88.7, wear: {} };
+try { Object.assign(MEM, JSON.parse(localStorage.getItem('tape-deck') || '{}')) } catch { }
+let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('tape-deck', JSON.stringify(MEM)) } catch { } }, 400) };
+
+tapes.forEach(t => { t.pos = 0; t.buf = null; t.angle = [0, 0]; t.seat = 'rack'; t.kind = t.i < 3 ? 'song' : 'empty'; t.other = null });
+const D = { power: false, onAt: 0, run: null, cur: 0, busy: false, queued: null, doorOpen: false, doorA: 0, doorV: 0, speed: 0, motor: 0, count: 0, resetting: false, bat: { x: -1, v: 0 }, reset: { x: 0, v: 0, held: false }, bridge: { x: 0, v: 0 }, pinch: { x: 0, v: 0 }, volume: MEM.volume, knob: MEM.volume, engage: 0, files: [], track: 0, loading: false,
+  src: 'tape', freq: MEM.freq, needle: { x: MEM.freq, v: 0 }, spin: 0, near: 0, msg: null, night: MEM.night, nightV: MEM.night ? 1 : 0, sleep: 0, sleepEnd: 0, rec: null, jam: null, playT: 0 };
 tapes[0].seat = 'door';
 let T = 0, awake = 0, shadowDirty = true, timers = [];
 const wake = (s = 1.2) => { awake = max(awake, T + s) };
 const wait = s => new Promise(r => { timers.push([T + s, r]); wake(s + 1) });
 const key = id => keys.find(k => k.id === id), say = s => { $('live').textContent = s };
+const flash = (text, foot = '', secs = 3.5) => { D.msg = { text, foot, until: T + secs }; say(text + '. ' + foot); wake(secs + 1) };
 const spring = (o, target, w, z, dt) => { const n = 4, h = dt / n; for (let i = 0; i < n; i++) { o.v += (w * w * (target - o.x) - 2 * z * w * o.v) * h; o.x += o.v * h } if (abs(o.v) > .004 || abs(target - o.x) > .002) { wake(.4); shadowDirty = true } else { o.x = target; o.v = 0 } return o.x };
 
 const tapeIn = () => D.cur !== null && tapes[D.cur].seat === 'door';
-const buffer = t => t.buf || (t.i < 3 ? (t.buf = Sound.buffer(t.i)) : null);
+const buffer = t => { if (t.buf || t.i === 3) return t.buf; const side = t.side; Sound.compose(t.i + side, SONGS[t.i][side][1], b => { if (t.side === side) t.buf = b; wake() }); return null };
 const release = (...ids) => { let any = false; for (const id of ids) { const k = key(id); if (k.latched) { k.latched = false; any = true } } return any };
-const autoStop = () => { if (release('play', 'rew', 'ff')) { Sound.fx('release'); say('Stopped') } };
+const autoStop = () => { if (release('rec', 'play', 'rew', 'ff')) { Sound.fx('release'); say('Stopped') } };
+const setSource = s => { if (D.src === s) return; D.src = s; Sound.init(); Sound.fx('button'); if (s === 'fm') release('rec', 'play', 'rew', 'ff', 'pause'); else Sound.fmPower(false); wake(3); say(s === 'fm' ? 'FM radio' : 'Tape') };
 
 const press = id => {
   Sound.init(); navigator.vibrate?.(12); wake(2);
   const k = key(id); k.held = true;
-  if (id === 'eject') { Sound.fx('eject'); release('play', 'rew', 'ff', 'pause'); toggleDoor(); return }
-  if (id === 'stop') { if (release('play', 'rew', 'ff', 'pause')) Sound.fx('stop'); else Sound.fx('pause'); say('Stopped'); return }
+  if (id === 'eject') { Sound.fx('eject'); release('rec', 'play', 'rew', 'ff', 'pause'); toggleDoor(); return }
+  if (id === 'stop') { if (release('rec', 'play', 'rew', 'ff', 'pause')) Sound.fx('stop'); else Sound.fx('pause'); say('Stopped'); return }
   if (id === 'pause') { k.latched = !k.latched; Sound.fx(k.latched ? 'pause' : 'release'); say(k.latched ? 'Paused' : 'Pause off'); return }
+  if (id === 'rec') { startRec(); return }
+  if (D.src === 'fm') setSource('tape');
+  if (D.rec && id === 'play') return;
   Sound.fx(id);
-  if (D.cur === null) { say('No cassette'); return } // safety lever: the key will not latch without a cassette
-  if (release(...['play', 'rew', 'ff'].filter(x => x !== id))) Sound.fx('release');
+  if (D.cur === null) { flash('NO TAPE', 'PICK A CASSETTE'); return } // safety lever: the key will not latch without a cassette
+  if (release(...['rec', 'play', 'rew', 'ff'].filter(x => x !== id))) Sound.fx('release');
   k.latched = true; say(NAMES[id] + ', ' + tapes[D.cur].name);
   if (D.doorOpen && !D.busy) toggleDoor(false);
 };
@@ -433,62 +495,152 @@ const toggleDoor = async (open = !D.doorOpen) => {
   D.busy = false; next();
 };
 const next = () => { if (D.queued !== null) { const q = D.queued; D.queued = null; insert(q) } };
+const free = async () => { while (D.busy) await wait(.1) };
 const fly = (t, to, dur) => new Promise(r => { t.fly = { to, t: 0, dur, done: () => { t.fly = null; t.seat = to; r() } }; t.seat = 'air'; Sound.fx(to === 'door' ? 'rack' : 'slideOut'); wake(dur + 1) });
 const insert = async i => { // swap cassettes; tapping the one in the deck puts it away
-  Sound.init(); if (D.busy) { D.queued = i; return } D.busy = true;
-  const again = key('play').latched, old = D.cur; if (release('play', 'rew', 'ff')) Sound.fx('release');
+  Sound.init(); if (D.busy) { D.queued = i; return } D.busy = true; if (D.src === 'fm') setSource('tape');
+  const again = key('play').latched && !D.rec, old = D.cur; if (release('rec', 'play', 'rew', 'ff')) Sound.fx('release');
   if (!D.doorOpen) { await wait(.14); D.doorOpen = true; Sound.fx('doorOpen'); await wait(.6) }
   const moves = [];
-  if (old !== null) { D.cur = null; moves.push(fly(tapes[old], 'rack', 1.15).then(() => Sound.fx('rack'))) }
+  if (old !== null) { D.cur = null; moves.push(fly(tapes[old], 'rack', 1.15).then(() => { Sound.fx('rack'); if (old < 3) tapes[old].buf = null })) }
   if (old !== i) {
     if (moves.length) await wait(.5);
-    const m = fly(tapes[i], 'door', 1.2); await m; Sound.fx('seat'); D.cur = i; await wait(.16); D.doorOpen = false; await wait(.2); Sound.fx('doorClose'); await wait(.2); say(tapes[i].name + ' loaded');
+    buffer(tapes[i]); await fly(tapes[i], 'door', 1.2); Sound.fx('seat'); D.cur = i; await wait(.16); D.doorOpen = false; await wait(.2); Sound.fx('doorClose'); await wait(.2); say(tapes[i].name + ' loaded');
     if (again || D.autoplay) { D.autoplay = false; const k = key('play'); k.held = true; Sound.fx('play'); k.latched = true; await wait(.14); k.held = false }
   }
   await Promise.all(moves); D.busy = false; next();
 };
-const setPower = on => { D.power = on; D.onAt = T; Sound.init(); Sound.fx('power'); Sound.setPower(on); navigator.vibrate?.(8); wake(3); say(on ? 'Power on' : 'Power off') };
-const setMode = m => { Sound.init(); Sound.setMode(m); Sound.fx('button'); wake(2); say(m + ' sound') };
-const setVolume = v => { const a = floor(D.volume * 20); D.volume = clamp(v); if (floor(D.volume * 20) !== a) Sound.fx('detent'); Sound.setVolume(D.volume); wake() };
-const doReset = () => { Sound.init(); Sound.fx('reset'); D.resetting = true; D.reset.held = true; wake(2) };
+// side B: lift the cassette out, turn it over, drop it back in
+const flip = async () => {
+  const t = tapes[D.cur]; if (D.busy || !t) return; if (t.i === 3) { flash('ONE SIDE', 'THIS TAPE HAS NO SIDE B'); return }
+  D.busy = true; Sound.fx('slideOut'); t.flip = { t: 0, turned: false }; wake(3); await wait(.75); Sound.fx('flip'); await wait(.95); Sound.fx('seat'); await wait(.1); D.busy = false; say('Side ' + t.side + ', ' + t.name); next();
+};
+const turnOver = t => { const p = t.pos / songLen(t); t.side = t.side === 'A' ? 'B' : 'A'; t.pos = (1 - p) * songLen(t); t.buf = null; t.angle = [0, 0]; t.relabel(SONGS[t.i][t.side][0]); t.wind(1 - p); t.cue = true; buffer(t) }; // the reels swap places, as they do
 
-// your own songs go on the fourth cassette
-const loadTrack = async i => { const t = tapes[3]; D.loading = true; D.track = i; t.buf = null; t.pos = 0; const f = D.files[i]; t.relabel(f.name.replace(/\.[^.]+$/, '')); wake();
-  try { const b = await Sound.ac.decodeAudioData(await f.arrayBuffer()); if (D.files[i] === f) t.buf = b } catch { t.relabel("Can't play this file"); say("Can't play that file"); autoStop() } D.loading = false; wake() };
+const setPower = on => { D.power = on; D.onAt = T; Sound.init(); Sound.fx('power'); Sound.setPower(on); if (!on) { release('rec'); Sound.fmPower(false); D.sleep = 0; Sound.setFade(1) } navigator.vibrate?.(8); wake(3); say(on ? 'Power on' : 'Power off') };
+const setMode = m => { Sound.init(); Sound.setMode(m); Sound.fx('button'); MEM.mode = m; save(); wake(2); say((m === 'radio' ? 'old radio' : m) + ' sound') };
+const setVolume = v => { const a = floor(D.volume * 20); D.volume = MEM.volume = clamp(v); if (floor(D.volume * 20) !== a) Sound.fx('detent'); Sound.setVolume(D.volume); Sound.fmMix(); save(); wake() };
+const TONE = { bass: bassKnob, treble: trebleKnob };
+const setTone = (k, v) => { v = clamp(v); if (abs(v - .5) < .035) v = .5; if (floor(v * 10) !== floor(MEM[k] * 10) || (v === .5) !== (MEM[k] === .5)) Sound.fx('detent'); MEM[k] = v; Sound.setTone(k, v * 2 - 1); save(); wake() };
+const doReset = () => { Sound.init(); Sound.fx('reset'); D.resetting = true; D.reset.held = true; wake(2) };
+const setNight = n => { Sound.init(); Sound.fx('button'); D.night = MEM.night = n; document.body.classList.toggle('night', n); save(); wake(3); say(n ? 'Night mode on' : 'Night mode off') };
+const setSleep = m => { Sound.init(); Sound.fx('button'); if (!D.power) return; D.sleep = m; D.sleepEnd = Date.now() + m * 60000; Sound.setFade(1); flash(m ? 'SLEEP ' + m : 'SLEEP OFF', m ? 'SWITCHES OFF IN ' + m + ' MIN' : '') };
+const nextSleep = () => setSleep({ 0: 15, 15: 30, 30: 60, 60: 0 }[D.sleep]);
+const checkSleep = () => { if (!D.sleep) return; const left = (D.sleepEnd - Date.now()) / 1000; if (left < 60) { Sound.setFade(max(0, left / 60) ** 1.5); Sound.fmMix() } if (left <= 0) { D.sleep = 0; autoStop(); setPower(false) } };
+
+// ---------- FM tuner ----------
+const station = f => STATIONS.reduce((a, s) => abs(s.f - f) < abs(a.f - f) ? s : a);
+const setFreq = f => { const old = D.freq; D.freq = MEM.freq = clamp(f, 87.5, 108.5); D.spin += (D.freq - old) * .9; if (floor(D.freq * 5) !== floor(old * 5)) Sound.fx('detent'); D.tuned = T; if (D.src !== 'fm' && D.power) setSource('fm'); save(); wake(2) };
+const settle = () => { const s = station(D.freq); if (abs(s.f - D.freq) < .26) setFreq(s.f) }; // automatic frequency control pulls onto a near station
+const radio = dt => {
+  spring(D.needle, D.freq, 16, .85, dt); tuneNeedle.position.x = FM_X(D.needle.x); wheel.rotation.y = D.spin;
+  const on = D.src === 'fm' && D.power && T - D.onAt > 1.5; if (on !== D.fmOn) { D.fmOn = on; if (Sound.ac) Sound.fmPower(on) }
+  if (on) { const s = station(D.needle.x), off = s.f - D.needle.x, k = exp(-((off / .12) ** 2)); if (abs(off) > .3) Sound.fmTune(null, 0, off); else if (T - (D.tuned || 0) > .3 || k < .01) Sound.fmTune(s, k, off); wake(.6) }
+};
+
+// ---------- tapes of your own: recordings and song files ----------
+const DB = { list: [], ready: new Promise(res => { try { const q = indexedDB.open('tape-deck', 1); q.onupgradeneeded = () => q.result.createObjectStore('recs', { keyPath: 'id' }); q.onsuccess = () => res(q.result); q.onerror = () => res(null) } catch { res(null) } }),
+  async run(mode, fn) { const d = await DB.ready; if (!d) return null; return new Promise((r, j) => { const q = fn(d.transaction('recs', mode).objectStore('recs')); q.onsuccess = () => r(q.result); q.onerror = () => j(q.error) }) },
+  async load() { try { DB.list = (await DB.run('readonly', s => s.getAll())) || [] } catch { } DB.list.sort((a, b) => b.id - a.id) },
+  async put(r) { if (!DB.list.includes(r)) DB.list.unshift(r); try { if ((await DB.run('readwrite', s => s.put(r))) === null) return false; navigator.storage?.persist?.().catch(() => { }); return true } catch { return false } },
+  async del(r) { DB.list = DB.list.filter(x => x !== r); try { await DB.run('readwrite', s => s.delete(r.id)) } catch { } } };
+DB.load();
+const own = tapes[3];
+const load3 = async prep => { await free(); if (D.cur === 3) { await insert(3); await free() } prep(); await insert(3) };
+const blank = () => { own.kind = 'blank'; own.buf = null; own.pos = 0; own.rec = null; own.angle = [0, 0]; own.wind(0); own.relabel('Blank tape') };
+const loadTrack = async i => { const t = own; D.loading = true; D.track = i; t.kind = 'files'; t.buf = null; t.pos = 0; const f = D.files[i]; t.relabel(f.name.replace(/\.[^.]+$/, '')); wake();
+  try { const b = await Sound.ac.decodeAudioData(await f.arrayBuffer()); if (D.files[i] === f) t.buf = b } catch { t.relabel("Can't play this file"); flash("CAN'T PLAY IT", 'TRY ANOTHER FILE'); autoStop() } D.loading = false; wake() };
+const loadRec = r => load3(async () => { own.kind = 'rec'; own.rec = r; own.pos = 0; own.buf = null; own.relabel(r.name); D.loading = true; D.autoplay = true; try { own.buf = await Sound.ac.decodeAudioData(await r.blob.arrayBuffer()) } catch { flash("CAN'T PLAY IT") } D.loading = false });
 const picker = $('file');
-picker.onchange = () => { if (!picker.files.length) return; Sound.init(); D.files = [...picker.files]; picker.value = ''; if (D.cur === 3) { Sound.halt(); D.run = null } loadTrack(0); D.autoplay = true; if (D.cur !== 3) insert(3); else { D.autoplay = false; if (!key('play').latched) { press('play'); setTimeout(lift, 150) } } };
-picker.addEventListener('cancel', () => { if (D.files.length && D.cur !== 3) insert(3) });
-const pickTape = i => i === 3 && D.cur !== 3 ? (Sound.init(), picker.click()) : insert(i);
+picker.onchange = () => { if (!picker.files.length) return; Sound.init(); D.files = [...picker.files]; picker.value = ''; closeDrawer(); load3(() => { loadTrack(0); D.autoplay = true }) };
+
+const startRec = async () => {
+  if (!D.power) { Sound.fx('deny'); return }
+  if (D.rec || D.asking) return; Sound.fx('rec'); let stream; D.asking = true; flash('MIC', 'ALLOW THE MICROPHONE', 30);
+  try { stream = await Sound.recOpen() } catch { D.asking = false; Sound.fx('release'); flash('NO MIC', 'MICROPHONE IS BLOCKED HERE', 6); return }
+  D.msg = null; if (D.src === 'fm') setSource('tape'); release('play', 'rew', 'ff', 'pause'); await free();
+  if (D.cur !== 3 || own.kind !== 'blank' || D.doorOpen) await load3(blank); await free();
+  D.asking = false; if (!D.power) { stream.getTracks().forEach(t => t.stop()); return }
+  D.rec = { stream, on: false }; Sound.fx('play'); key('rec').latched = key('play').latched = true; say('Recording');
+};
+const finishRec = async () => {
+  const r = D.rec; D.rec = null; release('rec', 'play', 'pause'); if (!r.on) { r.stream.getTracks().forEach(t => t.stop()); blank(); return }
+  D.loading = true; const blob = await Sound.recStop(); let b = null; try { b = await Sound.ac.decodeAudioData(await blob.arrayBuffer()) } catch { } D.loading = false;
+  if (!b || b.duration < .4) { blank(); flash('TOO SHORT', 'NOTHING WAS RECORDED'); return }
+  const n = 1 + DB.list.reduce((m, x) => max(m, +(/^Recording (\d+)$/.exec(x.name)?.[1] || 0)), 0), item = { id: Date.now(), name: 'Recording ' + n, blob, dur: b.duration };
+  Object.assign(own, { kind: 'rec', buf: b, rec: item, pos: b.duration }); own.relabel(item.name); item.kept = await DB.put(item); flash('SAVED', item.name.toUpperCase()); nameTape(item, true);
+};
+
+const drawer = $('drawer'), din = $('din'), el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e };
+const closeDrawer = () => { if (drawer.open) drawer.close() };
+const mmss = s => floor(s / 60) + ':' + String(Math.round(s) % 60).padStart(2, '0');
+const showDrawer = () => {
+  $('dt').textContent = 'Your tapes'; din.replaceChildren(
+    el('button', { className: 'big', onclick: () => { closeDrawer(); press('rec'); setTimeout(lift, 150) } }, 'Record on a blank tape', el('small', {}, D.power ? 'Uses your microphone' : 'Switch the power on first')),
+    el('button', { className: 'big', onclick: () => { Sound.init(); picker.click() } }, 'Load songs from this device', el('small', {}, 'They stay on your device')),
+    DB.list.length ? el('ul', { className: 'recs' }, ...DB.list.map(r => { const del = el('button', { className: 's' }, 'Delete'); del.onclick = async () => { if (del.textContent === 'Delete') { del.textContent = 'Tap again to delete'; return } if (own.rec === r) { if (D.cur === 3) autoStop(); blank() } await DB.del(r); showDrawer() };
+      return el('li', {}, el('button', { className: 't', onclick: () => { Sound.init(); closeDrawer(); loadRec(r) } }, el('b', {}, r.name), el('span', {}, mmss(r.dur))), el('button', { className: 's', onclick: () => nameTape(r) }, 'Rename'), el('button', { className: 's', onclick: () => saveOut(r) }, 'Save a copy'), del) }))
+      : el('p', { className: 'empty' }, 'No recordings yet.'));
+  if (!drawer.open) drawer.showModal();
+};
+const nameTape = (r, fresh) => {
+  $('dt').textContent = fresh ? 'Name this tape' : 'Rename tape'; const inp = el('input', { value: r.name, maxLength: 40, enterKeyHint: 'done' }); inp.setAttribute('aria-label', 'Tape name');
+  const done = () => { r.name = inp.value.trim() || r.name; DB.put(r); if (own.rec === r) { own.relabel(r.name); wake() } fresh ? closeDrawer() : showDrawer() };
+  inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done() } }; din.replaceChildren(inp, el('button', { className: 'big', onclick: done }, 'Write it on the label'));
+  if (r.kept === false) din.append(el('p', { className: 'empty' }, "This browser won't store it. It will be gone when you close the page.")); if (!drawer.open) drawer.showModal(); inp.focus(); inp.select();
+};
+const saveOut = async r => { const ext = /mp4/.test(r.blob.type) ? 'm4a' : /ogg/.test(r.blob.type) ? 'ogg' : 'webm', f = new File([r.blob], r.name.replace(/[^\p{L}\p{N} ._-]/gu, '') + '.' + ext, { type: r.blob.type }); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return } catch (e) { if (e.name === 'AbortError') return } } const a = el('a', { href: URL.createObjectURL(f), download: f.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000) };
+$('dclose').onclick = closeDrawer; drawer.onclick = e => { if (e.target === drawer) closeDrawer() }; drawer.onclose = () => { canvas.focus?.(); wake() };
+const pickTape = i => i === 3 ? (Sound.init(), showDrawer()) : insert(i);
+
+// ---------- wear, and the day the deck eats a tape ----------
+const wearKey = t => t.i + t.side, wearOf = t => t.i < 3 ? min(1, (MEM.wear[wearKey(t)] || 0) / 2400) : 0;
+const chew = async () => {
+  if (D.jam || D.busy || !tapeIn()) return; const t = tapes[D.cur]; D.busy = true; D.jam = { need: 4, done: 0, shown: 0, out: 0, outV: 0, slack: 0, goal: 0, t, stage: 'in' }; Sound.fx('chew'); navigator.vibrate?.([40, 60, 40, 60, 90]); say('The tape is jammed'); wake(4);
+  D.slur = true; await wait(.1); autoStop(); await wait(.8); D.doorOpen = true; Sound.fx('doorOpen'); await wait(.6); t.g.add(ribbon); ribbon.visible = true; D.jam.stage = 'out'; D.jam.goal = 1; Sound.fx('slideOut'); await wait(1.2);
+  t.g.add(pencil); pencil.position.set(HX, .15, .2); pencil.visible = true; D.jam.stage = 'wind'; Sound.fx('rack');
+};
+const unjam = async () => { const j = D.jam; if (!j || j.stage !== 'wind') return; j.stage = 'back'; await wait(.35); pencil.visible = false; Sound.fx('slideOut'); ribbon.visible = false; j.goal = 0; await wait(1.1); Sound.fx('seat'); D.doorOpen = false; await wait(.2); Sound.fx('doorClose'); await wait(.25);
+  MEM.wear[wearKey(j.t)] = (MEM.wear[wearKey(j.t)] || 0) * .5; save(); D.jam = null; D.busy = false; D.playT = 0; flash('FIXED', 'GOOD AS NEW, ALMOST'); if (D.power) { press('play'); await wait(.15); lift() } next() };
+const crank = turns => { const j = D.jam; if (!j || j.stage !== 'wind') return; const a = floor(j.done * 10); j.done = min(j.need, j.done + abs(turns)); if (floor(j.done * 10) !== a) { Sound.fx('ratchet'); navigator.vibrate?.(4) } wake(2); if (j.done >= j.need) unjam() };
+const jamStep = dt => { const j = D.jam; if (!j) return; j.outV += (46 * (j.goal - j.out) - 12.5 * j.outV) * dt; j.out += j.outV * dt; j.shown += (j.done - j.shown) * (1 - exp(-dt * 10)); j.slack += (j.goal * (1 - j.shown / j.need) - j.slack) * (1 - exp(-dt * 5)); if (ribbon.visible) shapeRibbon(j.slack); pencil.rotation.z = -j.shown * TAU; if (j.stage === 'wind' || j.stage === 'back') { j.t.reels[1].r.rotation.z = j.t.angle[1] - j.shown * TAU; j.t.reels[0].r.rotation.z = j.t.angle[0] - j.shown * TAU * .5 } wake(.5); shadowDirty = true };
 
 // ---------- transport: what the levers, door and motor add up to ----------
 const setRun = want => {
   const t = tapes[D.cur ?? 0];
-  if (D.run === 'play') { const p = Sound.halt(D.power ? 0 : .3); if (p !== null) t.pos = min(p, t.buf?.duration ?? p) }
+  if (D.run === 'play') { const p = Sound.halt(D.slur ? .22 : D.power ? 0 : .3); D.slur = false; if (p !== null) t.pos = min(p, t.buf?.duration ?? p) }
   if (D.run === 'rew' || D.run === 'ff') Sound.windStop();
+  if (D.run === 'rec') Sound.recPause(true);
   D.run = want; D.engage = T;
   if (want === 'rew' || want === 'ff') Sound.wind(want === 'ff' ? 1 : -1);
-  if (want === 'play') D.started = false;
+  if (want === 'play' || want === 'rec') D.started = false;
 };
-const ended = () => { const t = tapes[D.cur]; if (!t) return; t.pos = t.buf ? t.buf.duration : 0; D.run = null; if (D.cur === 3 && D.track < D.files.length - 1) loadTrack(D.track + 1); else autoStop() };
+const ended = () => { const t = tapes[D.cur]; if (!t) return; t.pos = t.buf ? t.buf.duration : 0; D.run = null; if (D.cur === 3 && own.kind === 'files' && D.track < D.files.length - 1) loadTrack(D.track + 1); else autoStop() };
 const transport = dt => {
-  const t = D.cur !== null ? tapes[D.cur] : null, ready = t && tapeIn() && D.doorA < .02 && !D.doorOpen, b = t && Sound.ac ? buffer(t) : null;
-  const lat = ['play', 'rew', 'ff'].find(k => key(k).latched), on = D.power && T - D.onAt > 1.7 && ready && !!lat; // the motor waits until the supply has warmed up
+  const t = D.cur !== null ? tapes[D.cur] : null, ready = t && tapeIn() && !t.flip && D.doorA < .02 && !D.doorOpen, b = t && Sound.ac ? buffer(t) : null;
+  const lat = D.src === 'fm' ? null : key('rec').latched ? 'rec' : ['play', 'rew', 'ff'].find(k => key(k).latched), on = D.power && T - D.onAt > 1.7 && ready && !!lat; // the motor waits until the supply has warmed up
   if (D.power && lat && T - D.onAt < 2) wake();
-  let want = on && b ? (lat === 'play' ? (key('pause').latched ? null : 'play') : lat) : null;
-  if (t && !t.buf && t.i === 3 && lat && !D.loading) autoStop();
+  if (D.rec && !key('rec').latched) finishRec();
+  let want = !on ? null : lat === 'rec' ? (D.rec && !key('pause').latched ? 'rec' : null) : b ? (lat === 'play' ? (key('pause').latched ? null : 'play') : lat) : null;
+  if (on && lat !== 'rec' && t.i === 3 && !t.buf && !D.loading && !D.busy) { autoStop(); flash('BLANK TAPE', 'PRESS REC TO USE IT') }
   // PLAY at the end of a tape rewinds it first, then plays
-  if (want === 'play' && D.run !== 'play' && t.pos >= b.duration - .03) D.auto = true; if (want !== 'play' || t.pos <= 0) D.auto = false; const back = D.auto; if (back) want = 'rew';
+  // (a freshly turned side is also taken back to its start)
+  if (t?.cue && (want === 'rew' || want === 'ff')) t.cue = false; if (want === 'play' && D.run !== 'play' && (t.cue || t.pos >= b.duration - .03)) { t.cue = false; D.auto = true } if (want !== 'play' || t.pos <= 0) D.auto = false; const back = D.auto; if (back) want = 'rew';
   if (want === 'rew' && !back && t.pos <= 0 || want === 'ff' && b && t.pos >= b.duration) { want = null; autoStop() }
   if (want !== D.run) setRun(want);
-  if (D.run === 'play' && !D.started && T - D.engage > .2) { D.started = true; Sound.start(b, t.pos, ended) }
-  D.motor = on ? 1 : 0; const rolling = D.run === 'play' && D.started;
-  if (D.sm !== `${on}${rolling}${Sound.mode}`) { D.sm = `${on}${rolling}${Sound.mode}`; Sound.setMotor(on, rolling) }
+  if (D.run === 'play' && !D.started && T - D.engage > .2) { D.started = true; Sound.setWear(wearOf(t)); Sound.start(b, t.pos, ended) }
+  if (D.run === 'rec' && !D.started && T - D.engage > .45) { D.started = true; if (D.rec.on) Sound.recPause(false); else { D.rec.on = true; Sound.recStart(D.rec.stream) } }
+  D.motor = on ? 1 : 0; const rec = D.run === 'rec', rolling = (D.run === 'play' || rec) && D.started;
+  if (D.sm !== `${on}${rolling}${rec}${Sound.mode}`) { D.sm = `${on}${rolling}${rec}${Sound.mode}`; Sound.setMotor(on && !rec, rolling && !rec) } // quiet motor while the mic is open
   const target = rolling ? 1 : D.run === 'ff' ? 14 : D.run === 'rew' ? -14 : 0, tau = rolling ? .06 : target ? .38 : D.power ? .09 : .32;
   D.speed += (target - D.speed) * (1 - exp(-dt / tau)); if (abs(D.speed) < .002 && !target) D.speed = 0;
   D.capV = (D.capV || 0) + (D.motor - (D.capV || 0)) * (1 - exp(-dt / .25));
-  if (t && t.buf) {
-    if (rolling) { const p = Sound.pos(); if (p !== null) t.pos = p } else if (D.speed) t.pos = clamp(t.pos + D.speed * dt, 0, t.buf.duration);
-    t.wind(t.pos / t.buf.duration);
+  if (t && (t.buf || rec)) {
+    if (rec) { if (rolling) t.pos += dt; if (t.pos > 600) { autoStop(); flash('END OF TAPE') } }
+    else if (rolling) { const p = Sound.pos(); if (p !== null) t.pos = p;
+      if (t.i < 3) { const k = wearKey(t); MEM.wear[k] = (MEM.wear[k] || 0) + dt; D.playT += dt; if (D.playT > (D.wearSaved || 0) + 10) { D.wearSaved = D.playT; save() } if (D.playT > 150 && Math.random() < dt * (.0005 + wearOf(t) * .0012)) chew() } }
+    else if (D.speed) t.pos = clamp(t.pos + D.speed * dt, 0, t.buf.duration);
+    t.wind(t.pos / (t.i === 3 ? max(120, t.buf ? t.buf.duration : t.pos * 1.05) : t.buf.duration));
     if (D.speed) { const lin = 3.6 * D.speed * dt; t.angle[0] -= lin / t.rL; t.angle[1] -= lin / t.rR; t.reels.forEach((r, i) => { r.r.rotation.z = t.angle[i]; const w = abs(3.6 * D.speed / (i ? t.rR : t.rL)); r.bl.material.opacity = clamp((w - 14) / 18) * .72 });
       D.count += lin / t.rR / TAU; spindles.forEach((s, i) => s.rotation.z = t.angle[i]) } else t.reels.forEach(r => r.bl.material.opacity = 0);
   }
@@ -501,7 +653,12 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z), tmp = V();
 const seatPose = (up = 0) => { const a = D.doorA, y = CY - DOORY + up, z = -.62; const o = SEC.bay.position; return { p: V(o.x, o.y + DOORY + y * cos(a) - z * sin(a), y * sin(a) + z * cos(a)), a } };
 const placeTape = (t, dt) => {
   const rx = SEC.rack.position.x, ry = SEC.rack.position.y + RACK[t.i], rz = .1 - CH / 2;
-  if (!t.fly) { if (t.seat === 'door') { const s = seatPose(); t.g.position.copy(s.p); t.g.rotation.x = s.a } else { t.g.position.set(rx, ry, rz); t.g.rotation.x = PI / 2 } return }
+  if (!t.fly) {
+    if (t.seat === 'door' && D.jam?.t === t && D.jam.stage !== 'in') { // pulled up and out in front of the open door, trailing tape
+      const s = seatPose(), k = clamp(D.jam.out, 0, 1.1), v = 1 - k, u = seatPose(6), o = SEC.bay.position, J = V(o.x, o.y + 6.9, 3.4), c = u.p.add(V(0, 0, 1.5));
+      t.g.position.set(0, 0, 0).addScaledVector(s.p, v * v).addScaledVector(c, 2 * v * k).addScaledVector(J, k * k); t.g.rotation.set(mix(s.a, .1, k), 0, .07 * k + sin(T * 1.3) * .008 * k);
+    } else if (t.seat === 'door') { let up = 0, y = 0; if (t.flip) { const f = t.flip; f.t = min(1, f.t + dt / 1.7); const k = f.t; up = 5 * (k < .36 ? ease(k / .36) : k > .66 ? ease((1 - k) / .34) : 1); const q = ease(clamp((k - .3) / .42)); if (q >= .5 && !f.turned) { f.turned = true; turnOver(t) } y = q < .5 ? q * PI : (q - 1) * PI; if (k >= 1) { t.flip = null; y = 0 } shadowDirty = true; wake(.5) }
+      const s = seatPose(up); t.g.position.copy(s.p); if (up) t.g.position.z += min(1, up / 2.5) * 1.8 * abs(sin(y || 0)); t.g.rotation.set(s.a, y, 0) } else { t.g.position.set(rx, ry, rz); t.g.rotation.set(PI / 2, 0, 0) } return }
   const f = t.fly; f.t = min(1, f.t + dt / f.dur); let k = f.to === 'door' ? f.t : 1 - f.t; shadowDirty = true; wake(.5);
   const A = V(rx, ry, rz), B = V(rx, ry, 3.1), up = seatPose(4.9), S = seatPose(), c1 = V(rx, ry + (LAY.wide ? -2 : 1), 8.5), c2 = up.p.clone().add(V(0, 3 * cos(up.a), 3 * sin(up.a) + 1.5));
   if (k < .26) { const u = k / .26; t.g.position.lerpVectors(A, B, u * u); t.g.rotation.x = PI / 2 }
@@ -512,7 +669,7 @@ const placeTape = (t, dt) => {
 
 // ---------- lamps: old bulbs that strike, flutter and take their time ----------
 const lamp = (delay, dur) => ({ delay, dur, v: 0, hold: 0, lit: 0, last: false });
-const LAMPS = { led: lamp(.25, .9), bay: lamp(.9, 2.6), vuL: lamp(1.5, 2.2), vfd: lamp(2.1, 1.9), vuR: lamp(2.3, 2.9), mode: lamp(3.1, 1.5) };
+const LAMPS = { led: lamp(.25, .9), bay: lamp(.9, 2.6), vuL: lamp(1.5, 2.2), vfd: lamp(2.1, 1.9), vuR: lamp(2.3, 2.9), mode: lamp(3.1, 1.5), dial: lamp(2.6, 2.2) };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const runLamps = dt => {
   for (const k in LAMPS) { const l = LAMPS[k]; let goal = 0;
@@ -534,6 +691,15 @@ const runLamps = dt => {
 const wave = new Float32Array(1024), low = new Float32Array(256), freq = new Uint8Array(512);
 const BANDS = [...Array(13)].map((_, i) => 55 * Math.pow(15000 / 55, i / 12));
 let lastVFD = '';
+// what the display says right now
+const panel = () => {
+  if (D.msg && T < D.msg.until) { wake(.3); return [D.msg.text, '', D.msg.foot] } D.msg = null;
+  if (D.jam) return ['TAPE JAM', '', D.jam.stage === 'wind' ? 'TURN THE PENCIL TO WIND IT IN' : ''];
+  if (D.src === 'fm') { const st = Sound.fmState, s = station(D.freq); return ['FM', D.freq.toFixed(1), { ok: s.n, direct: s.n, tuning: 'TUNING...', none: s.n + ' IS OFF AIR', tap: 'TAP THE DIAL', static: D.power ? 'TURN THE DIAL' : '' }[st] || ''] }
+  const t = D.cur !== null ? tapes[D.cur] : null, p = floor(t ? t.pos : 0), time = floor(p / 60) + ':' + String(p % 60).padStart(2, '0');
+  if (D.busy) return ['LOAD', time, '']; if (D.doorOpen) return [t ? 'OPEN' : 'NO TAPE', '', t ? t.i < 3 ? 'TAP THE TAPE FOR SIDE ' + (t.side === 'A' ? 'B' : 'A') : '' : 'PICK A CASSETTE']; if (!t) return ['NO TAPE', '', 'PICK A CASSETTE'];
+  if (D.loading) return ['WAIT', time, '']; if (key('pause').latched && (key('play').latched)) return [key('rec').latched ? 'REC PAUSE' : 'PAUSE', time, '']; if (D.run === 'rec') return ['\u25CF REC', time, 'SPEAK UP'];
+  return [{ play: 'PLAY', ff: 'F.FWD', rew: 'REW' }[D.run] || 'STOP', time, ''] };
 const signals = dt => {
   const live = Sound.ac && Sound.ac.state === 'running';
   runLamps(dt);
@@ -543,12 +709,18 @@ const signals = dt => {
     const a = -VUA(o.x); m.n.rotation.z = a; m.sh.rotation.z = a; const b = LAMPS[i ? 'vuR' : 'vuL'].v, L = .065 + b * (1.08 - level * .05); m.faceM.color.setRGB(L, L * mix(.62, .97, b), L * mix(.36, .92, b)) });
   // lamps
   ledM.emissiveIntensity = LAMPS.led.v * .85; ledGlow.material.opacity = LAMPS.led.v * .5; bayLight.intensity = LAMPS.bay.v * 16;
-  modeBtns.forEach(b => { const on = D.power && Sound.mode === b.id; b.lamp += (on - b.lamp) * (1 - exp(-dt / .09)); if (abs(on - b.lamp) > .01) wake(.3); const ml = b.lamp * LAMPS.mode.v; b.m.emissiveIntensity = ml * 1.9; b.glow.material.opacity = ml * .4; b.g.position.z = -.0 - .13 * spring(b, Sound.mode === b.id ? 1 : b.held ? 1.2 : 0, 42, .5, dt) });
+  const n = D.nightV += ((D.night ? 1 : 0) - D.nightV) * (1 - exp(-dt / .45)); if (abs(D.night - n) > .003) { wake(.4) } else D.nightV = +D.night;
+  const button = (b, on, k) => { b.lamp += (on - b.lamp) * (1 - exp(-dt / .09)); if (abs(on - b.lamp) > .01) wake(.3); const ml = b.lamp * k; b.m.emissiveIntensity = ml * 1.9 + n * .1 * LAMPS.mode.v; b.glow.material.opacity = ml * .4; b.g.position.z = -.13 * spring(b, b.held ? 1.2 : on ? 1 : 0, 42, .5, dt) };
+  modeBtns.forEach(b => button(b, +(Sound.mode === b.id), LAMPS.mode.v)); srcBtns.forEach(b => button(b, +(D.src === b.id), LAMPS.mode.v)); button(nightBtn, +D.night, max(LAMPS.mode.v, .5)); button(sleepBtn, +(D.sleep > 0), LAMPS.mode.v);
+  const dl = LAMPS.dial.v * (D.src === 'fm' ? 1 : .42), DL = .07 + dl * .98; dialM.color.setRGB(DL, DL * mix(.62, .97, dl), DL * mix(.36, .9, dl));
+  // night: the room goes dark, the lamps and lettering carry it
+  if (n !== D.nightSet) { D.nightSet = n; scene.environmentIntensity = mix(.82, .075, n); sun.intensity = mix(2, .05, n); windowLight.opacity = 1 - n; shadowDirty = true }
+  bayLight.intensity *= 1 + n * 1.6; const lit = n * (.12 + .88 * LAMPS.mode.v); keys.forEach(k => k.m.emissiveIntensity = lit * (k.latched ? 1.5 : .75)); glowM.opacity = min(1, lit * 1.05); pointerM.emissiveIntensity = lit * .9;
+  vus.forEach((m, i) => m.glow.material.opacity = n * LAMPS[i ? 'vuR' : 'vuL'].v * .3); vfdGlow.material.opacity = n * LAMPS.vfd.v * .16; dialGlow.material.opacity = n * dl * .32;
   // spectrum with falling bars and held peaks
   let act = VF.on !== LAMPS.vfd.v; VF.on = LAMPS.vfd.v;
   if (live) { Sound.an[0].getByteFrequencyData(freq); const hz = Sound.ac.sampleRate / 1024; for (let b = 0; b < 12; b++) { let m = 0; const a = max(1, floor(BANDS[b] / hz)), e = max(a + 1, BANDS[b + 1] / hz); for (let k = a; k < e && k < 512; k++) m = max(m, freq[k]); const v = D.power ? clamp((m - 62 + b * 3) / 178) : 0; VF.bars[b] = max(v, VF.bars[b] - dt * 2.4); if (v >= VF.peak[b]) { VF.peak[b] = v; VF.hold[b] = .7 } else if ((VF.hold[b] -= dt) < 0) VF.peak[b] = max(0, VF.peak[b] - dt * .9); if (VF.peak[b] > 0) act = true } }
-  const s = floor(D.cur !== null ? tapes[D.cur].pos : 0), icon = D.busy ? 'LOAD' : D.cur === null ? 'NO TAPE' : D.loading ? 'WAIT' : key('pause').latched && key('play').latched ? 'PAUSE' : { play: 'PLAY', ff: 'F.FWD', rew: 'REW' }[D.run] || 'STOP', time = floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
-  if (act || lastVFD !== icon + time) { lastVFD = icon + time; drawVFD(icon, time); if (act) wake(.3) }
+  const [icon, time, foot] = panel(); if (act || lastVFD !== icon + time + foot) { lastVFD = icon + time + foot; drawVFD(icon, time, foot); if (act) wake(.3) }
   // speaker cones follow the bass
   let x = 0; if (live) { Sound.low.getFloatTimeDomainData(low); let hi = 0; for (let i = 128; i < 256; i++) if (abs(low[i]) > abs(hi)) hi = low[i]; x = clamp(hi * 1.1, -1, 1) * min(1.3, D.volume * 1.5) }
   speakers.forEach(p => { p.x += (x - p.x) * min(1, dt * 40); p.cone.position.z = p.x * .16; p.sur.scale.z = 1 + p.x * .5 });
@@ -561,37 +733,49 @@ const bake = (root, moving) => {
   for (const list of sets.values()) { if (list.length < 2) continue;
     const g = list.map(m => { const n = new THREE.BufferGeometry(), s = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry; for (const a of ['position', 'normal', 'uv']) n.setAttribute(a, s.attributes[a].clone()); return n.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)) });
     const m = mesh(mergeGeometries(g), list[0].material, root, 0, 0, 0, list[0].castShadow, list[0].receiveShadow); list.forEach(o => o.removeFromParent()) } };
-const movers = [door, bat, bridge, knobTurn, resetCap, ...spindles, ...capstans, ...pinch.map(p => p.arm), ...vus.flatMap(v => [v.n, v.sh]), ...drums, ...modeBtns.map(b => b.g), ...keys.map(k => k.p), ...speakers.flatMap(s => [s.cone, s.sur]), ...tapes.map(t => t.g)];
-Object.values(SEC).forEach(s => bake(s, movers)); [door, bat, bridge, knobTurn, ...spindles, ...capstans].forEach(o => bake(o, [])); pinch.forEach(p => { bake(p.arm, [p.r]); bake(p.r, []) }); tapes.forEach(t => { bake(t.g, t.reels.map(r => r.r)); t.reels.forEach(r => bake(r.r, [r.pk])) });
+const lampBtns = [...srcBtns, nightBtn, sleepBtn], movers = [door, bat, bridge, knobTurn, bassKnob.turn, trebleKnob.turn, tuneNeedle, wheel, ...lampBtns.map(b => b.g), resetCap, ...spindles, ...capstans, ...pinch.map(p => p.arm), ...vus.flatMap(v => [v.n, v.sh]), ...drums, ...modeBtns.map(b => b.g), ...keys.map(k => k.p), ...speakers.flatMap(s => [s.cone, s.sur]), ...tapes.map(t => t.g)];
+Object.values(SEC).forEach(s => bake(s, movers)); bake(pencilIn, []); lampBtns.concat(modeBtns).forEach(b => bake(b.g, [])); [door, bat, bridge, knobTurn, ...spindles, ...capstans].forEach(o => bake(o, [])); pinch.forEach(p => { bake(p.arm, [p.r]); bake(p.r, []) }); tapes.forEach(t => { bake(t.g, t.reels.map(r => r.r)); t.reels.forEach(r => bake(r.r, [r.pk])) });
 
 // ---------- pointer ----------
 const hits = [], hit = (sec, w, h, d, x, y, z, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d)); m.position.set(x, y, z); m.visible = false; m.userData = o; SEC[sec].add(m); hits.push(m); return m };
-KEYS.forEach((id, i) => hit('keys', 1.464, 2.75, .7, -3.66 + i * 1.464, -3.02, 0, { down: () => press(id), up: lift }));
+KEYS.forEach((id, i) => hit('keys', KP, 2.75, .7, (i - 3) * KP, -3.02, 0, { down: () => press(id), up: lift }));
 modeBtns.forEach((b, i) => hit('ctrl', 1.5, .95, .5, -3.72 + i * 1.55, -.96, .1, { down: () => { b.held = true; setMode(b.id) }, up: () => { b.held = false; wake() } }));
-hit('head', 1.7, 1.5, .8, 3.0, 9.98, .5, { down: () => setPower(!D.power) }); hit('ctrl', 1.1, .8, .5, -2.62, .1, .1, { down: doReset, up: () => { D.reset.held = false; wake() } });
+hit('head', 1.7, 1.5, .8, 3.0, 9.98, .5, { power: 1, down: () => setPower(!D.power) }); hit('ctrl', .95, .8, .5, -2.68, .1, .1, { down: doReset, up: () => { D.reset.held = false; wake() } });
 hit('ctrl', 2.2, 2.1, .8, 3.02, -.45, .4, { knob: true });
+hit('ctrl', 1.1, .95, .5, .98, .12, .2, { tone: 'bass' }); hit('ctrl', 1.1, .95, .5, .98, -.86, .2, { tone: 'treble' });
+const btnHit = (sec, b, w, x, y, fn) => hit(sec, w, .85, .5, x, y, .1, { down: () => { b.held = true; fn() }, up: () => { b.held = false; wake() } });
+btnHit('ctrl', srcBtns[0], 1.05, -1.5, .16, () => { setSource('tape'); if (!D.power) Sound.fx('button') }); btnHit('ctrl', srcBtns[1], 1.05, -.44, .16, () => { setSource('fm'); if (!D.power) Sound.fx('button') });
+btnHit('util', nightBtn, 1.28, -.66, 0, () => setNight(!D.night)); btnHit('util', sleepBtn, 1.28, .66, 0, nextSleep);
+hit('tune', 7.5, .98, .4, -.64, 0, 0, { dial: 1 }); hit('tune', 1.3, .98, .4, 3.86, 0, .1, { wheel: 1 });
 RACK.forEach((y, i) => hit('rack', 8.6, .73, .4, 0, y, 0, { tap: () => pickTape(i) }));
-const doorHit = hit('bay', 8.8, 6.1, .2, 0, BAY[1], .1, { tap: () => { if (!D.busy) { if (!D.doorOpen) press('eject'), setTimeout(lift, 130); else toggleDoor(false) } } });
+const doorHit = hit('bay', 8.8, 6.1, .2, 0, BAY[1], .1, { tap: () => { if (!D.busy) { if (!D.doorOpen) press('eject'), setTimeout(lift, 130); else if (D.cur !== null) flip(); else toggleDoor(false) } } });
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), look = { x: 0, y: 0, tx: 0, ty: 0 };
 let grab = null;
-const pick = e => { const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); ray.setFromCamera(ndc, camera); hits.forEach(h => h.updateWorldMatrix(true, false)); return ray.intersectObjects(hits)[0]?.object.userData };
-const knobAngle = e => { const p = knob.getWorldPosition(tmp).project(camera), r = canvas.getBoundingClientRect(); return Math.atan2(-(e.clientY - r.top - (1 - p.y) / 2 * r.height), e.clientX - r.left - (p.x + 1) / 2 * r.width) };
-canvas.addEventListener('touchstart', e => { const o = pick(e.changedTouches[0]); if (o && (o.down || o.knob)) e.preventDefault() }, { passive: false });
-canvas.addEventListener('pointerdown', e => { if (e.button) return; const o = pick(e); grab = { o, x: e.clientX, y: e.clientY, moved: false, a: o?.knob ? knobAngle(e) : 0 }; if (o?.knob) Sound.init(); if (o?.down || o?.knob) canvas.setPointerCapture(e.pointerId); o?.down?.(); Sound.resume(); wake() });
+const at = (sec, x, y, z = .1) => { const p = SEC[sec].localToWorld(V(x, y, z)).project(camera), q = canvas.getBoundingClientRect(); return [q.left + (p.x + 1) / 2 * q.width, q.top + (1 - p.y) / 2 * q.height] };
+const JAM = { jam: 1 }, pick = e => { const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); ray.setFromCamera(ndc, camera); hits.forEach(h => h.updateWorldMatrix(true, false)); const o = ray.intersectObjects(hits)[0]?.object.userData; return D.jam && !o?.power ? JAM : o };
+const angleAt = (e, [x, y]) => Math.atan2(y - e.clientY, e.clientX - x), hub = () => { const p = D.jam.t.g.localToWorld(V(HX, .15, .3)).project(camera), q = canvas.getBoundingClientRect(); return [q.left + (p.x + 1) / 2 * q.width, q.top + (1 - p.y) / 2 * q.height] };
+const turn = (g, e, c) => { const a = angleAt(e, c); let d = g.a - a; d = ((d + PI * 3) % TAU) - PI; g.a = a; return d };
+const dialTo = e => { const a = at('tune', FM_X(88), 0)[0], b = at('tune', FM_X(108), 0)[0]; setFreq(88 + (e.clientX - a) / (b - a) * 20) };
+canvas.addEventListener('pointerdown', e => {
+  if (e.button || grab) return; const o = pick(e); grab = { o, id: e.pointerId, x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; canvas.setPointerCapture(e.pointerId);
+  if (o) Sound.init(); if (o?.knob) grab.a = angleAt(e, at('ctrl', 3.02, -.45, .6)); if (o?.jam) grab.a = angleAt(e, hub()); if (o?.dial) dialTo(e); o?.down?.(); Sound.resume(); wake() });
 addEventListener('pointermove', e => {
-  if (!grab) { if (e.pointerType === 'mouse') { look.tx = (e.clientX / innerWidth - .5) * .16; look.ty = (e.clientY / innerHeight - .5) * .07; wake(.6); const o = pick(e); canvas.style.cursor = o ? o.knob ? 'grab' : 'pointer' : 'default' } return }
-  if (grab.o?.knob) { const a = knobAngle(e); let d = grab.a - a; d = ((d + PI * 3) % TAU) - PI; grab.a = a; setVolume(D.volume + d / (1.5 * PI)); return }
-  if (abs(e.clientX - grab.x) + abs(e.clientY - grab.y) > 9) grab.moved = true;
-  if (!grab.o?.down && grab.moved) { const m = LAY.wide ? .24 : .42; look.tx = clamp((e.clientX - grab.x) / innerWidth * 1.1, -m, m); look.ty = clamp((e.clientY - grab.y) / innerHeight * .8, -.22, .22); wake() } });
-const drop = tap => e => { if (!grab) return; const g = grab; grab = null; g.o?.up?.(); if (tap) { Sound.resume(); if (g.o?.tap && !g.moved) g.o.tap() } look.tx = look.ty = 0; wake() };
+  if (!grab) { if (e.pointerType === 'mouse' && e.target === canvas) { look.tx = (e.clientX / innerWidth - .5) * .16; look.ty = (e.clientY / innerHeight - .5) * .07; wake(.6); const o = pick(e); canvas.style.cursor = !o ? 'default' : o.knob || o.jam || o.tone || o.wheel ? 'grab' : 'pointer' } return }
+  if (e.pointerId !== grab.id) return; const g = grab, o = g.o, dx = e.clientX - g.lx, dy = e.clientY - g.ly; g.lx = e.clientX; g.ly = e.clientY; if (abs(e.clientX - g.x) + abs(e.clientY - g.y) > 9) g.moved = true;
+  if (o?.knob) return setVolume(D.volume + turn(g, e, at('ctrl', 3.02, -.45, .6)) / (1.5 * PI)); if (o?.jam) return crank(turn(g, e, hub()) / TAU);
+  if (o?.tone) { g.v = clamp((g.v ?? MEM[o.tone]) + (dx - dy) / 150); return setTone(o.tone, g.v) } if (o?.dial) return dialTo(e); if (o?.wheel) return setFreq(D.freq + (dx - dy) * .018);
+  if (!o?.down && g.moved) { const m = LAY.wide ? .24 : .42; look.tx = clamp((e.clientX - g.x) / innerWidth * 1.1, -m, m); look.ty = clamp((e.clientY - g.y) / innerHeight * .8, -.22, .22); wake() } });
+const drop = tap => e => { if (!grab) return; const g = grab; grab = null; g.o?.up?.(); if (tap) { Sound.resume(); Sound.fmUnlock(); if (g.o?.dial || g.o?.wheel) settle(); if (g.o?.jam && !g.moved) crank(.35); if (g.o?.tap && !g.moved) g.o.tap() } look.tx = look.ty = 0; wake() };
 addEventListener('pointerup', drop(true)); addEventListener('pointercancel', drop(false)); addEventListener('blur', drop(false));
-canvas.addEventListener('wheel', e => { if (pick(e)?.knob) { e.preventDefault(); Sound.init(); setVolume(D.volume - e.deltaY / 1500) } }, { passive: false });
+canvas.addEventListener('wheel', e => { const o = pick(e), d = -e.deltaY / 1500; if (!o) return; if (o.knob || o.tone || o.dial || o.wheel) { e.preventDefault(); Sound.init(); if (o.knob) setVolume(D.volume + d); if (o.tone) setTone(o.tone, MEM[o.tone] + d); if (o.dial || o.wheel) setFreq(D.freq + d * 2) } }, { passive: false });
 // keyboard and screen reader controls
 const btn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { fn(); Sound.resume() }; $('sr').appendChild(b) };
-for (const [id, n] of [['play', 'Play'], ['pause', 'Pause'], ['stop', 'Stop'], ['rew', 'Rewind'], ['ff', 'Fast forward'], ['eject', 'Eject']]) btn(n, () => { press(id); setTimeout(lift, 140) });
-['Night Drive', 'Sunny Side', 'Rainy Day', 'Load your own songs'].forEach((n, i) => btn(n, () => pickTape(i)));
+for (const [id, n] of [['play', 'Play'], ['rec', 'Record'], ['pause', 'Pause'], ['stop', 'Stop'], ['rew', 'Rewind'], ['ff', 'Fast forward'], ['eject', 'Eject']]) btn(n, () => { press(id); setTimeout(lift, 140) });
+['Night Drive', 'Sunny Side', 'Rainy Day', 'Your tapes'].forEach((n, i) => btn(n, () => pickTape(i)));
 ['clean', 'stadium', 'radio'].forEach(m => btn(m[0].toUpperCase() + m.slice(1) + ' sound', () => setMode(m)));
-btn('Volume down', () => { Sound.init(); setVolume(D.volume - .1) }); btn('Volume up', () => { Sound.init(); setVolume(D.volume + .1) }); btn('Power', () => setPower(!D.power)); btn('Reset counter', () => { doReset(); setTimeout(() => D.reset.held = false, 140) });
+btn('Volume down', () => { Sound.init(); setVolume(D.volume - .1) }); btn('Volume up', () => { Sound.init(); setVolume(D.volume + .1) }); btn('Power', () => setPower(!D.power)); btn('Turn the cassette over', async () => { if (!D.doorOpen) await toggleDoor(true); await flip(); await toggleDoor(false) }); btn('Tape', () => setSource('tape')); btn('FM radio', () => setSource('fm')); btn('Next station', () => { const s = STATIONS.find(x => x.f > D.freq + .05) || STATIONS[0]; setFreq(s.f) });
+for (const k of ['bass', 'treble']) for (const [w, d] of [['less', -.1], ['more', .1]]) btn(k[0].toUpperCase() + k.slice(1) + ' ' + w, () => { Sound.init(); setTone(k, MEM[k] + d) });
+btn('Night mode', () => setNight(!D.night)); btn('Sleep timer', nextSleep); btn('Wind the jammed tape', () => crank(1)); btn('Reset counter', () => { doReset(); setTimeout(() => D.reset.held = false, 140) });
 
 // ---------- every frame ----------
 const step = dt => {
@@ -599,9 +783,9 @@ const step = dt => {
   // door: slow oil-damped swing out, quick spring-loaded close
   if (D.doorOpen) { D.doorV += (30 * (.4 - D.doorA) - 9.5 * D.doorV) * dt; D.doorA += D.doorV * dt } else if (D.doorA > 0 || D.doorV > 0) { D.doorV -= 34 * dt; D.doorA += D.doorV * dt; if (D.doorA < 0) { D.doorA = 0; D.doorV = D.doorV < -1.3 ? -D.doorV * .16 : 0 } }
   if (abs(D.doorV) > .001) { wake(.4); shadowDirty = true } door.rotation.x = D.doorA;
-  transport(dt);
+  transport(dt); radio(dt); jamStep(dt);
   keys.forEach(k => { k.x = k.a; const o = k.o || (k.o = { x: 0, v: 0 }), down = k.held || k.latched; k.p.rotation.x = -.235 * spring(o, k.held ? 1 : k.latched ? .76 : 0, down ? 62 : 48, down ? .62 : .36, dt) });
-  const eng = D.run === 'play', near = key('play').latched && key('pause').latched && tapeIn() && !D.doorOpen;
+  const eng = D.run === 'play' || D.run === 'rec', near = key('play').latched && key('pause').latched && tapeIn() && !D.doorOpen;
   bridge.position.y = 3.52 + .5 * spring(D.bridge, eng ? 1 : near ? .55 : 0, 30, .75, dt);
   const pz = spring(D.pinch, eng ? 1 : near ? .4 : 0, 34, .6, dt); pinch.forEach(p => p.arm.rotation.z = p.s * (.2 - .82 * pz));
   tapes.forEach(t => placeTape(t, dt));
@@ -610,7 +794,7 @@ const step = dt => {
   const c = ((D.count % 1000) + 1000) % 1000; let carry = c % 1; for (let i = 2; i >= 0; i--) { const pl = Math.pow(10, 2 - i), d = floor(c / pl) % 10, f = i === 2 ? ease(clamp((c % 1 - .55) / .45)) : clamp(carry); drums[i].rotation.x = (d + f) * TAU / 10; carry = d === 9 ? f : 0 }
   resetCap.position.z = -.09 * spring(D.reset, D.reset.held ? 1 : 0, 55, .5, dt);
   bat.rotation.x = -.42 * spring(D.bat, D.power ? 1 : -1, 58, .42, dt);
-  D.knob += (D.volume - D.knob) * (1 - exp(-dt * 22)); if (abs(D.volume - D.knob) > .001) wake(.3); knobTurn.rotation.z = (135 - D.knob * 270) * PI / 180;
+  D.knob += (D.volume - D.knob) * (1 - exp(-dt * 22)); if (abs(D.volume - D.knob) > .001) wake(.3); knobTurn.rotation.z = (135 - D.knob * 270) * PI / 180; for (const k in TONE) { const o = TONE[k]; o.x += (MEM[k] - o.x) * (1 - exp(-dt * 22)); if (abs(MEM[k] - o.x) > .001) wake(.3); o.turn.rotation.z = (135 - o.x * 270) * PI / 180 }
   signals(dt);
   look.x += (look.tx - look.x) * (1 - exp(-dt * 6)); const ty = look.ty; look.y += (ty - look.y) * (1 - exp(-dt * 8));
   if (abs(look.tx - look.x) + abs(ty - look.y) > .0006) { wake(.3); shadowDirty = true } rig.rotation.set(look.y, look.x, 0);
@@ -625,7 +809,7 @@ const size = () => {
 };
 new ResizeObserver(() => { dpr = asleep || !tier ? FULL_RES() : LOW_RES(); size(); step(.001); draw() }).observe(canvas); size(); renderer.shadowMap.autoUpdate = false;
 const draw = () => { if (shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false } renderer.render(scene, camera) };
-Sound.setVolume(D.volume);
+Sound.setVolume(D.volume); Sound.setMode(MEM.mode); for (const k in TONE) { TONE[k].x = MEM[k]; Sound.setTone(k, MEM[k] * 2 - 1) } document.body.classList.toggle('night', D.night);
 const setRes = v => { if (abs(v - dpr) > .01) { dpr = v; const a = awake; size(); awake = a } };
 let last = 0, slow = 0, frames = 0, odd = false;
 const loop = now => {
@@ -638,5 +822,6 @@ const loop = now => {
   if (T > 4 && raw < .2 && tier < 2) { slow += raw; if (++frames === 60) { if (slow / 60 > .034) { tier++; setRes(LOW_RES()) } slow = frames = 0 } }
 };
 step(.001); draw(); $('msg').remove();
-window.deck = { D, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where(sec, x, y, z = .1) { const p = SEC[sec].localToWorld(V(x, y, z)).project(camera), q = canvas.getBoundingClientRect(); return [q.left + (p.x + 1) / 2 * q.width, q.top + (1 - p.y) / 2 * q.height] }, get state() { return { T, awake, asleep } } };
+setInterval(() => { checkSleep(); if (document.hidden && Sound.ac) for (let i = 0; i < 20; i++) step(.05) }, 1000); // keeps the timer and tape honest with the screen off
+window.deck = { D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
 if (!window.manualClock) requestAnimationFrame(t => { last = t; loop(t) });

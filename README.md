@@ -1,32 +1,33 @@
 # Tape Deck
 
-A realistic 3D cassette recorder that runs in the browser and installs on your phone.
+A realistic 3D cassette recorder and radio that runs in the browser and installs on your phone or PC.
+
+**Open it: https://anxadd.github.io/tape-deck/**
 
 ![Tape Deck as a boombox](icons/screenshot-wide.jpg)
 
-<img src="icons/screenshot.jpg" width="270" alt="Tape Deck on a phone">
+<img src="icons/screenshot.jpg" width="270" alt="Tape Deck on a phone"> <img src="icons/screenshot-night.jpg" width="270" alt="Night mode">
 
-- Fits any screen with no scrolling: a tall recorder on phones, a boombox on wide screens
-- Starts switched off, and the lamps flicker and warm up like an old machine
-- Latching keys, moving heads and pinch rollers, a swinging door, cassettes you can swap
-- VU meters, spectrum display, geared tape counter, power switch, volume knob
-- Clean, stadium and radio sound
-- Three built-in tapes, plus a blank one that plays your own audio files. They stay on your device.
-- Works offline once it has been opened
+- **Tapes:** three built-in cassettes with two sides each. Open the door and tap the tape to flip it.
+- **Recording:** REC records your microphone onto a blank tape you can name, keep and export.
+- **Your songs:** load audio files from your device. They are never uploaded.
+- **FM radio:** live internet stations on a tuning dial, with static in between.
+- **Sound:** clean, stadium and old radio acoustics, bass, treble and volume.
+- **Wear:** tapes wobble and hiss more as they age. Once in a while the deck chews one, and you wind it back with a pencil.
+- **Night mode and sleep timer**
+- Fits any screen: a tall recorder on phones, a boombox on wide screens. Works offline, except the radio.
 
 ## Run it locally
 
-There is no build step. Serve the folder and open it:
+There is no build step. Serve the folder and open http://localhost:8000
 
 ```
 python3 -m http.server 8000
 ```
 
-Then go to http://localhost:8000
-
 ## Files
 
-- `js/audio.js`: music, room effects and mechanical sounds
-- `js/deck.js`: the 3D model, the mechanism and the controls
-- `sw.js`: offline support
+- `js/audio.js`: music, radio, recording, room effects and mechanical sounds
+- `js/deck.js`: the 3D model, the mechanism and the controls. The station list is `STATIONS`.
+- `sw.js`: offline support. Change the version in `CACHE` whenever you edit a file, or installed copies will not update.
 - `vendor/three`: [three.js](https://threejs.org), MIT licence
