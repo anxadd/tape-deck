@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tape Deck</title>
+<meta name="description" content="A realistic 3D cassette recorder you play in the browser.">
+<meta name="theme-color" content="#15100d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+@font-face{font-family:Michroma;src:url(fonts/michroma-latin-400-normal.woff2)}
+@font-face{font-family:Marker;src:url(fonts/permanent-marker-latin-400-normal.woff2)}
+@font-face{font-family:Barlow;font-weight:600;src:url(fonts/barlow-condensed-latin-600-normal.woff2)}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#15100d}
+body{min-height:100vh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);background:radial-gradient(ellipse 90% 60% at 45% 28%,#6b4a37,#38251b 45%,#15100d 100%);overflow-x:hidden;-webkit-tap-highlight-color:transparent}
+canvas{display:block;width:100%;touch-action:pan-y;user-select:none;-webkit-user-select:none;outline:0}
+#msg{position:fixed;inset:0;display:grid;place-content:center;color:#e9dcc6;font:600 17px Barlow,system-ui,sans-serif;text-align:center;padding:30px;pointer-events:none}
+#sr{position:fixed;left:8px;right:8px;bottom:8px;display:flex;flex-wrap:wrap;gap:6px;opacity:0;pointer-events:none}
+#sr:focus-within{opacity:1}
+#sr button,#sr input{font:600 14px Barlow,system-ui,sans-serif;padding:7px 10px;border:0;border-radius:5px;background:#efe6d3;color:#1c1511}
+#sr button:focus-visible{outline:3px solid #ff7a3a}
+#live{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+<canvas id="c" aria-label="Cassette tape recorder"></canvas>
+<div id="msg">Warming up…</div>
+<div id="sr" role="group" aria-label="Tape recorder controls"></div>
+<div id="live" aria-live="polite"></div>
+<input type="file" id="file" accept="audio/*" multiple hidden>
+<script src="js/audio.js"></script>
+<script type="module" src="js/deck.js"></script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js')</script>
+</body>
+</html>

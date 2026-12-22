@@ -1,0 +1,569 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const $ = id => document.getElementById(id), { PI, sin, cos, exp, min, max, abs, floor, sqrt } = Math, TAU = PI * 2;
+const clamp = (v, a = 0, b = 1) => min(b, max(a, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
+const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(4242);
+await Promise.race([Promise.allSettled(['16px Michroma', '16px Marker', '600 16px Barlow'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 4000))]);
+
+// ---------- renderer, camera, studio lighting ----------
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = .92;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+const ANISO = min(8, renderer.capabilities.getMaxAnisotropy());
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(24, 1, 10, 120);
+{
+  const env = new THREE.Scene(), wall = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide,
+    vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: 'varying vec3 p;void main(){float u=p.y*.5+.5;vec3 c=mix(vec3(.10,.065,.045),vec3(.42,.38,.34),smoothstep(.25,.8,u));gl_FragColor=vec4(c,1.);}' }));
+  env.add(wall);
+  const box = (x, y, z, w, h, c, k) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); env.add(m) };
+  box(-14, 16, 26, 26, 14, '#fff3e2', 5.5);   // big softbox, upper left
+  box(26, 6, 14, 5, 34, '#dfe9ff', 5);        // cool strip, right
+  box(-28, -4, 8, 4, 30, '#ffd9b0', 4);       // warm strip, left
+  box(-3, 5, 48, 60, 30, '#f6f5f4', 1.12);      // broad dim fill in front, gives the metal its tone
+  box(4, 34, 4, 36, 9, '#ffffff', 6);         // overhead
+  box(8, -20, 26, 22, 5, '#ffcf9f', 1.2);     // bounce from below
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(env, .015).texture; scene.environmentIntensity = .82;
+}
+const sun = new THREE.DirectionalLight('#fff4e8', 2.0); sun.position.set(-7, 15, 24); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 3.2; sun.shadow.bias = -.0006; sun.shadow.normalBias = .025;
+Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 13, bottom: -13, near: 5, far: 50 }); scene.add(sun);
+
+const rig = new THREE.Group(); scene.add(rig);
+
+// ---------- helpers ----------
+const tex = (w, h, draw, srgb = true) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = ANISO; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.g = g; return t;
+};
+const rr = (w, h, r, x = 0, y = 0, K = THREE.Shape) => { const s = new K(), l = x - w / 2, b = y - h / 2; r = min(r, w / 2, h / 2);
+  s.moveTo(l + r, b); s.lineTo(l + w - r, b); s.absarc(l + w - r, b + r, r, -PI / 2, 0); s.lineTo(l + w, b + h - r); s.absarc(l + w - r, b + h - r, r, 0, PI / 2);
+  s.lineTo(l + r, b + h); s.absarc(l + r, b + h - r, r, PI / 2, PI); s.lineTo(l, b + r); s.absarc(l + r, b + r, r, PI, PI * 1.5); return s };
+const hole = (w, h, r, x, y) => rr(w, h, r, x, y, THREE.Path);
+const disc = (r, x = 0, y = 0, K = THREE.Path) => { const s = new K(); s.absarc(x, y, r, 0, TAU); return s };
+// extrude with a chamfer, front face at z = 0
+const ext = (shape, d, b = .03, seg = 2, curve = 14) => { const g = new THREE.ExtrudeGeometry(shape, { depth: d - 2 * b, bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: seg, curveSegments: curve }); g.translate(0, 0, b - d); return g };
+const planar = (g, w, h, x = 0, y = 0) => { const p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, (p.getX(i) - x) / w + .5, (p.getY(i) - y) / h + .5); return g };
+const mesh = (g, m, parent = rig, x = 0, y = 0, z = 0, cast = true, recv = true) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = cast; o.receiveShadow = recv; parent.add(o); return o };
+const group = (parent = rig, x = 0, y = 0, z = 0) => { const o = new THREE.Group(); o.position.set(x, y, z); parent.add(o); return o };
+const cyl = (r, h, seg = 32, r2 = r) => new THREE.CylinderGeometry(r2, r, h, seg).rotateX(PI / 2);
+const lathe = (pts, seg = 64) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), seg).rotateX(PI / 2); // profile (r, z)
+const std = o => new THREE.MeshStandardMaterial(o), phy = o => new THREE.MeshPhysicalMaterial(o);
+
+// ---------- materials ----------
+const streak = (w, h, n, lo, hi, vert) => tex(w, h, (g) => { g.fillStyle = `rgb(${(lo + hi) / 2 | 0},${(lo + hi) / 2 | 0},${(lo + hi) / 2 | 0})`; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < n; i++) { const v = mix(lo, hi, rnd()) | 0; g.fillStyle = `rgba(${v},${v},${v},${.15 + rnd() * .35})`; const L = w * (.1 + rnd() * .7), x = rnd() * w, y = rnd() * h; g.fillRect(x, y, L, 1); g.fillRect(x - w, y, L, 1) } }, false);
+const wrap = (t, x, y) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(x, y); return t };
+const brushedR = wrap(streak(1024, 1024, 9000, 120, 235), 1 / 9, 1 / 9), brushedC = wrap(streak(1024, 1024, 9000, 214, 255), 1 / 9, 1 / 9);
+const M = {
+  panel: phy({ color: '#dedbd4', metalness: 1, roughness: .46, roughnessMap: brushedR, map: brushedC, bumpMap: brushedR, bumpScale: .35, anisotropy: .75 }),
+  chrome: std({ color: '#f2f0ec', metalness: 1, roughness: .1 }),
+  steel: std({ color: '#c3c0ba', metalness: 1, roughness: .3 }),
+  darksteel: std({ color: '#77736d', metalness: 1, roughness: .42 }),
+  brass: std({ color: '#d2a55c', metalness: 1, roughness: .28 }),
+  black: std({ color: '#131110', roughness: .55 }), matte: std({ color: '#0b0a09', roughness: .95 }), gloss: std({ color: '#100e0d', roughness: .16 }),
+  rubber: std({ color: '#1a1817', roughness: .82 }), white: std({ color: '#efe9da', roughness: .42 }), red: std({ color: '#c9331a', roughness: .35 }),
+  well: std({ color: '#0d0b0a', roughness: .9, side: THREE.BackSide, envMapIntensity: .25 }),
+  // glass only adds reflections, so nothing behind it goes grey
+  glass: std({ color: '#ffffff', metalness: 1, roughness: .03, transparent: true, opacity: .1, blending: THREE.AdditiveBlending, depthWrite: false }),
+};
+const well = (w, h, d, x, y, z = -.02, r) => { const o = mesh(new THREE.BoxGeometry(w, h, d), M.well, rig, x, y, z - d / 2, false); return o };
+const screwG = cyl(.1, .07, 24), slotG = new THREE.BoxGeometry(.15, .028, .02);
+const screw = (p, x, y, z, s = 1, a = rnd() * PI, phillips = true) => { const g = group(p, x, y, z); g.scale.setScalar(s); g.rotation.z = a; mesh(screwG, M.steel, g, 0, 0, 0, false); mesh(slotG, M.matte, g, 0, 0, .03, false, false); if (phillips) mesh(slotG, M.matte, g, 0, 0, .03, false, false).rotation.z = PI / 2; return g };
+const glowTex = tex(128, 128, g => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.25, 'rgba(255,255,255,.35)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128) });
+const glow = (p, x, y, z, s, c) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ map: glowTex, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, toneMapped: false })); o.position.set(x, y, z); p.add(o); return o };
+
+// ---------- cabinet ----------
+const PW = 9.46, PH = 21.5, BAY = [0, 6.18, 8.9, 6.24];
+const VUX = 3.07, VUY = 1.83, VUW = 3.06, VUH = 1.96, RACK = [-4.98, -5.71, -6.44, -7.17], SPY = -9.18, SPX = 2.95;
+{
+  const face = rr(PW, PH, .18);
+  face.holes.push(hole(BAY[2], BAY[3], .22, BAY[0], BAY[1]), hole(VUW, VUH, .16, -VUX, VUY), hole(VUW, VUH, .16, VUX, VUY), hole(2.66, VUH, .16, 0, VUY),
+    hole(8.9, 2.72, .16, 0, -3.02), hole(1.12, .5, .07, -3.72, .06), disc(1.36, -SPX, SPY), disc(1.36, SPX, SPY), ...RACK.map(y => hole(7.86, .64, .08, 0, y)), ...[-3.72, -2.17, -.62].map(x => hole(1.36, .5, .07, x, -.84)));
+  mesh(ext(face, .34, .045, 3, 24), M.panel);
+  // walnut cheeks
+  const wood = tex(512, 2048, (g, w, h) => {
+    const b = g.createLinearGradient(0, 0, w, 0); ['#40210f', '#5a3019', '#482511', '#613720', '#3d1f0f'].forEach((c, i) => b.addColorStop(i / 4, c)); g.fillStyle = b; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 420; i++) { const x = rnd() * w, a = 4 + rnd() * 16, f = 1 + rnd() * 1.5, ph = rnd() * 9; g.strokeStyle = rnd() < .62 ? `rgba(38,16,6,${.05 + rnd() * .22})` : `rgba(176,106,58,${.04 + rnd() * .12})`; g.lineWidth = .6 + rnd() * 2.2; g.beginPath(); for (let y = 0; y <= h; y += 32) g.lineTo(x + sin(y / h * TAU * f + ph) * a + sin(y / 170 + ph) * 3, y); g.stroke() }
+    for (let i = 0; i < 1800; i++) { g.fillStyle = `rgba(25,10,4,${.15 + rnd() * .3})`; g.fillRect(rnd() * w, rnd() * h, 1.2, 6 + rnd() * 26) }
+  });
+  const woodM = phy({ map: wood, roughness: .5, bumpMap: wood, bumpScale: .6, clearcoat: .55, clearcoatRoughness: .22 });
+  for (const s of [-1, 1]) { const g = new RoundedBoxGeometry(.5, PH + .34, 5.6, 5, .13); const m = mesh(g, woodM, rig, s * (PW / 2 + .25), 0, -2.44); if (s > 0) m.rotation.z = PI; }
+  mesh(new THREE.BoxGeometry(PW, .2, 5), woodM, rig, 0, PH / 2 + .02, -2.9); mesh(new THREE.BoxGeometry(PW, .2, 5), woodM, rig, 0, -PH / 2 - .02, -2.9);
+  for (const x of [-1, 1]) for (const y of [-1, 1]) screw(rig, x * 4.5, y * 10.52, .02, 1.15);
+  // soft shadow on the wall behind
+  const sh = tex(256, 512, (g, w, h) => { g.filter = 'blur(22px)'; g.fillStyle = 'rgba(0,0,0,.85)'; g.fillRect(48, 48, w - 96, h - 96) });
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(17, 29), new THREE.MeshBasicMaterial({ map: sh, transparent: true, depthWrite: false })); wall.position.set(.9, -1, -6.4); scene.add(wall);
+}
+
+// ---------- silkscreen printing on the panel ----------
+const MICH = 'Michroma, "Arial", sans-serif', HAND = 'Marker, "Comic Sans MS", cursive', COND = '600 %px Barlow, "Arial Narrow", sans-serif';
+{
+  const K = 170, t = tex(PW * K | 0, PH * K | 0, g => {
+    const X = x => (x + PW / 2) * K, Y = y => (PH / 2 - y) * K;
+    const T = (s, x, y, size, o = {}) => { g.fillStyle = o.c || '#1d1a17'; g.font = o.cond ? COND.replace('%', size * K) : `${size * K}px ${MICH}`; g.letterSpacing = (o.sp || 0) * K + 'px'; g.textAlign = o.a || 'center'; g.textBaseline = 'middle'; g.fillText(s, X(x) + (o.a ? 0 : (o.sp || 0) * K / 2), Y(y)) };
+    const line = (x1, y1, x2, y2, w = .014, c = '#1d1a17') => { g.strokeStyle = c; g.lineWidth = w * K; g.beginPath(); g.moveTo(X(x1), Y(y1)); g.lineTo(X(x2), Y(y2)); g.stroke() };
+    T('STEREO CASSETTE RECORDER', -4.18, 9.58, .19, { a: 'left', sp: .045, cond: 1 });
+    T('POWER', 2.2, 9.98, .19, { sp: .03, cond: 1 }); T('ON', 3.4, 10.26, .16, { cond: 1, a: 'left' }); T('OFF', 3.4, 9.7, .16, { cond: 1, a: 'left' });
+    T('LEFT', -VUX, .72, .175, { cond: 1, sp: .05 }); T('RIGHT', VUX, .72, .175, { cond: 1, sp: .05 }); T('PEAK SPECTRUM', 0, .72, .175, { cond: 1, sp: .05 });
+    T('TAPE COUNTER', -4.3, .43, .165, { cond: 1, sp: .03, a: 'left' }); T('RESET', -2.62, .43, .165, { cond: 1, sp: .03 });
+    [['CLEAN', -3.72], ['STADIUM', -2.17], ['RADIO', -.62]].forEach(([s, x]) => T(s, x, -1.27, .19, { cond: 1, sp: .03 }));
+    line(-1.95, -.36, .04, -.36); T('ACOUSTICS', -.95, -.18, .165, { cond: 1, sp: .03 });
+    // volume scale
+    for (let i = 0; i <= 40; i++) { const a = (225 - i * 6.75) * PI / 180, big = i % 4 === 0, r1 = .9, r2 = big ? 1.01 : .955, q = i > 34 ? '#b52b12' : '#1d1a17'; line(3.02 + cos(a) * r1, -.45 + sin(a) * r1, 3.02 + cos(a) * r2, -.45 + sin(a) * r2, big ? .028 : .014, q); if (i % 8 === 0 && i !== 16 && i !== 24 || i === 0) T(String(i / 4), 3.02 + cos(a) * 1.15, -.45 + sin(a) * 1.13, .175, { cond: 1, c: q }) }
+    T('VOLUME', 3.02, -1.4, .175, { cond: 1, sp: .05 });
+    T('HI-FI', 0, -8.75, .27, { sp: .03 }); T('TWO-WAY STEREO', 0, -9.17, .18, { cond: 1, sp: .03 }); T('4.76 CM/SEC', 0, -9.43, .18, { cond: 1, sp: .03 });
+    line(-.95, -8.98, .95, -8.98);
+    g.strokeStyle = '#1d1a17'; g.lineWidth = .014 * K; g.strokeRect(X(-1.12), Y(-8.46), 2.24 * K, 1.2 * K);
+  });
+  mesh(new THREE.PlaneGeometry(PW, PH), std({ map: t, transparent: true, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }), rig, 0, 0, .004, false);
+  // raised badge
+  const b = tex(1400, 190, (g, w, h) => { g.fillStyle = '#fff'; g.font = `128px ${MICH}`; g.letterSpacing = '14px'; g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillText('TAPE DECK', 8, h / 2) });
+  const mk = (z, m) => mesh(new THREE.PlaneGeometry(4.9, .665), m, rig, -1.75, 10.04, z, false, false);
+  for (let i = 0; i < 6; i++) mk(.008 + i * .008, std({ map: b, color: i < 5 ? '#4a463f' : '#26221e', metalness: i < 5 ? 1 : .3, roughness: i < 5 ? .3 : .28, transparent: true, alphaTest: .4 }));
+}
+
+// ---------- power toggle and pilot lamp ----------
+const power = group(rig, 3.0, 9.98, 0);
+{
+  const hex = new THREE.Shape(); for (let i = 0; i < 6; i++) hex[i ? 'lineTo' : 'moveTo'](cos(i * PI / 3) * .3, sin(i * PI / 3) * .3); hex.closePath();
+  mesh(ext(hex, .1, .03), M.steel, power, 0, 0, .1); mesh(lathe([[.0, .1], [.2, .1], [.2, .24], [.16, .28], [0, .28]], 32), M.chrome, power);
+}
+const bat = group(power, 0, 0, .16); mesh(lathe([[.065, 0], [.085, .5], [.13, .86], [.14, .95], [.11, 1.05], [0, 1.09]], 28), M.chrome, bat);
+const ledBezel = mesh(lathe([[.13, 0], [.2, 0], [.2, .06], [.17, .09], [.13, .07]], 32), M.chrome, rig, 4.12, 9.98, 0);
+const ledM = std({ color: '#5c120a', roughness: .2, emissive: '#ff2408', emissiveIntensity: 0 });
+mesh(new THREE.SphereGeometry(.135, 24, 12, 0, TAU, 0, PI / 2).rotateX(PI / 2), ledM, rig, 4.12, 9.98, .03, false); const ledGlow = glow(rig, 4.12, 9.98, .2, 1.3, '#ff3414');
+
+// ---------- cassette bay: deck plate, spindles, capstans, heads ----------
+const HX = 1.61, CY = 6.5, HY = CY + .15, DOORY = 3.08;
+well(BAY[2] + .1, BAY[3] + .1, 1.7, BAY[0], BAY[1]);
+const bayLight = new THREE.PointLight('#ffb45c', 0, 11, 1.6); bayLight.position.set(0, 9, -.35); rig.add(bayLight);
+{
+  const plate = rr(8.7, 6.05, .1, 0, BAY[1]); plate.holes.push(disc(.42, -HX, HY), disc(.42, HX, HY), hole(4.2, 1.1, .1, 0, 3.98));
+  mesh(ext(plate, .1, .02), std({ color: '#5d5953', metalness: 1, roughness: .5, roughnessMap: brushedR }), rig, 0, 0, -1.3);
+  mesh(new THREE.PlaneGeometry(4.3, 1.2), M.matte, rig, 0, 3.98, -1.5, false);
+  for (const [x, y] of [[-4, 8.9], [4, 8.9], [0, 8.6], [-2.9, 4.9], [2.9, 4.9]]) screw(rig, x, y, -1.28, 1.2);
+  for (const x of [-3.1, 3.1]) mesh(lathe([[.1, 0], [.1, .55], [.05, .75], [0, .77]], 20), M.chrome, rig, x, 4.55, -1.3); // locating pins
+  const note = tex(700, 90, (g, w, h) => { g.fillStyle = '#d9cfbb'; g.font = COND.replace('%', 46); g.letterSpacing = '8px'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CLEAN HEADS REGULARLY', w / 2, h / 2) });
+  mesh(new THREE.PlaneGeometry(2.9, .37), std({ map: note, transparent: true }), rig, 0, 8.1, -1.29, false);
+}
+const spindles = [-1, 1].map(s => { const g = group(rig, s * HX, HY, -1.3); mesh(lathe([[.0, .0], [.37, 0], [.37, .16], [.2, .2], [.2, .84], [.13, 1.0], [0, 1.02]], 32), M.black, g); for (let i = 0; i < 3; i++) { const f = mesh(new THREE.BoxGeometry(.34, .06, .7), M.black, g, 0, 0, .5); f.geometry = f.geometry.clone().translate(.15, 0, 0); f.rotation.z = i * TAU / 3 } return g });
+const CAPX = 1.98, capstans = [-1, 1].map(s => { const g = group(rig, s * CAPX, 4.4, -1.3); mesh(cyl(.17, .2, 24), M.brass, g, 0, 0, .1); mesh(cyl(.062, 1.12, 16), M.chrome, g, 0, 0, .58); return g });
+// head bridge: slides up into the shell when PLAY goes down
+const bridge = group(rig, 0, 3.62, -.95);
+{
+  const b = rr(3.7, .34, .08); b.holes.push(disc(.07, -1.6, 0), disc(.07, 1.6, 0)); mesh(ext(b, .12, .02), M.steel, bridge, 0, -.1, .1);
+  const headShape = new THREE.Shape(); headShape.moveTo(-.36, -.2); headShape.lineTo(.36, -.2); headShape.lineTo(.36, .16); headShape.quadraticCurveTo(.3, .27, .12, .33); headShape.quadraticCurveTo(0, .36, -.12, .33); headShape.quadraticCurveTo(-.3, .27, -.36, .16); headShape.closePath();
+  mesh(ext(headShape, .5, .02), M.chrome, bridge, 0, .06, .55); mesh(new THREE.BoxGeometry(.05, .4, .52), M.brass, bridge, 0, .15, .305, false);
+  const er = mesh(ext(rr(.4, .4, .06), .46, .02), M.black, bridge, -1.0, .06, .5); mesh(new THREE.BoxGeometry(.1, .36, .47), M.steel, bridge, -1.0, .12, .275, false);
+  for (const x of [-.52, .52]) { screw(bridge, x, -.1, .15, .75); mesh(cyl(.055, .2, 12), M.brass, bridge, x, -.1, .1) }
+  // head wires
+  [['#b8311b', -.12], ['#e8e2d2', -.04], ['#2f8a4d', .04], ['#d8a12a', .12]].forEach(([c, x]) => { const p = new THREE.CatmullRomCurve3([[x, -.1, .3], [x * 1.4, -.34, .2], [x * 1.6 + .08, -.38, -.02], [x + .2, -.42, -.5]].map(v => new THREE.Vector3(...v))); mesh(new THREE.TubeGeometry(p, 14, .022, 6), std({ color: c, roughness: .5 }), bridge) });
+}
+const pinch = [-1, 1].map(s => { const arm = group(rig, s * 2.75, 3.52, -.95), a = mesh(ext(rr(1.0, .2, .1), .09, .02), M.steel, arm, -s * .38, .02, .02); screw(arm, 0, .02, .05, 1); const r = group(arm, -s * .77, .1, .2); mesh(lathe([[.05, -.2], [.27, -.2], [.29, -.17], [.29, .17], [.27, .2], [.05, .2]], 32), M.rubber, r); mesh(cyl(.09, .46, 16), M.brass, r); mesh(new THREE.BoxGeometry(.04, .16, .02), M.steel, r, 0, .17, .2, false); return { arm, r, s } });
+
+// ---------- cassettes ----------
+const CW = 7.6, CH = 4.83, CT = .66, FULL = 1.6, HUB = .8;
+const hubShape = new THREE.Shape(); hubShape.absarc(0, 0, .8, 0, TAU);
+{ const p = new THREE.Path(), n = 6; for (let i = 0; i < n; i++) { const a = i * TAU / n, w = .15, R = .44, r = .3; p[i ? 'lineTo' : 'moveTo'](cos(a - w) * r, sin(a - w) * r); p.lineTo(cos(a + w) * r, sin(a + w) * r); p.lineTo(cos(a + w * .8) * R, sin(a + w * .8) * R); p.absarc(0, 0, R, a + w * .8, a + TAU / n - w * .8, false) } p.closePath(); hubShape.holes.push(p) }
+const hubG = ext(hubShape, .34, .03), pill = (K = THREE.Path) => rr(5.0, 1.72, .86, 0, .15, K);
+const packTex = tex(1024, 1024, (g, w) => { const c = w / 2; g.fillStyle = '#4a2c1b'; g.fillRect(0, 0, w, w); for (let r = 1; r < c; r += .8) { const v = rnd(); g.strokeStyle = v < .5 ? `rgba(20,9,4,${v * .55})` : `rgba(150,95,62,${(v - .5) * .5})`; g.lineWidth = 1; g.beginPath(); g.arc(c + rnd(), c, r, 0, TAU); g.stroke() }
+  for (const [r, a] of [[.62, .5], [.78, .35], [.9, .45]]) { g.strokeStyle = `rgba(12,5,2,${a})`; g.lineWidth = 3; g.beginPath(); g.arc(c, c, c * r, rnd() * 6, rnd() * 6 + 4); g.stroke() }
+  const cg = g.createConicGradient(0, c, c); for (let i = 0; i <= 24; i++) cg.addColorStop(i / 24, i % 4 ? 'rgba(255,200,150,0)' : 'rgba(255,200,150,.07)'); g.fillStyle = cg; g.fillRect(0, 0, w, w) });
+const packM = phy({ map: packTex, metalness: .55, roughness: .36, clearcoat: .3, clearcoatRoughness: .3 }), blurM = std({ color: '#cfc8b8', roughness: .5, transparent: true, opacity: 0, depthWrite: false });
+const packG = new THREE.CylinderGeometry(1, 1, .3, 72).rotateX(PI / 2), backLiner = (() => { const s = rr(CW - .3, CH - .3, .15); s.holes.push(disc(.46, -HX, .15), disc(.46, HX, .15)); return ext(s, .03, 0) })();
+const windowG = (() => { const s = pill(THREE.Shape); s.holes.push(disc(.47, -HX, .15), disc(.47, HX, .15)); return ext(s, .05, .015, 2, 20) })();
+
+const LABELS = [
+  (g, w, h, t) => { g.fillStyle = '#efe4c9'; g.fillRect(0, 0, w, h); [['#c93f1c', .36, .3], ['#e67a1c', .66, .1], ['#f0b935', .76, .09]].forEach(([c, y, k]) => { g.fillStyle = c; g.fillRect(0, h * y, w, h * k) }) },
+  (g, w, h, t) => { g.fillStyle = '#f7ecd0'; g.fillRect(0, 0, w, h); g.save(); g.beginPath(); g.rect(0, h * .3, w, h * .58); g.clip(); ['#c8402b', '#e0662b', '#ef9130', '#f6b73c', '#fad673'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(w * .5, h * .95, w * (.56 - i * .085), PI, TAU); g.fill() }); g.restore() },
+  (g, w, h, t) => { g.fillStyle = '#e4e8e6'; g.fillRect(0, 0, w, h); g.save(); g.beginPath(); g.rect(0, h * .32, w, h * .56); g.clip(); ['#27435a', '#3d647c', '#6890a0', '#9db9bf'].forEach((c, i) => { g.fillStyle = c; g.fillRect(0, h * (.32 + i * .14), w, h * .15) }); g.strokeStyle = 'rgba(235,244,244,.4)'; g.lineWidth = 3; for (let i = -10; i < 60; i++) { g.beginPath(); g.moveTo(i * 26, h * .3); g.lineTo(i * 26 - 60, h * .9); g.stroke() } g.restore() },
+  (g, w, h, t) => { g.fillStyle = '#f4f2ea'; g.fillRect(0, 0, w, h); g.fillStyle = '#d8392a'; g.fillRect(0, h * .88, w, h * .12); g.strokeStyle = '#a9b9c9'; g.lineWidth = 2; for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(20, h * (.36 + i * .11)); g.lineTo(w - 20, h * (.36 + i * .11)); g.stroke() } }];
+const fit = (g, s, x, y, size, W, font) => { g.font = `${size}px ${font}`; const m = g.measureText(s).width; if (m > W) { if (W / m < .62) { while (s.length > 4 && g.measureText(s + '…').width > W / .62) s = s.slice(0, -1); s += '…' } g.save(); g.translate(x, y); g.scale(W / g.measureText(s).width, 1); g.fillText(s, 0, 0); g.restore() } else g.fillText(s, x, y) };
+const drawLabel = (t, i, name, tag) => { const g = t.g, w = g.canvas.width, h = g.canvas.height; LABELS[i](g, w, h);
+  g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = '#1d1a17'; g.letterSpacing = '0px'; g.font = `78px ${MICH}`; g.fillText('A', 34, 118);
+  g.strokeStyle = 'rgba(60,50,40,.45)'; g.lineWidth = 2; for (const y of [.215, .29]) { g.beginPath(); g.moveTo(140, h * y); g.lineTo(w - 40, h * y); g.stroke() }
+  g.fillStyle = ['#1f2f73', '#2a2320', '#1d3c4c', '#1b2a80'][i]; fit(g, name, 156, h * .19, 84, w - 330, HAND);
+  g.fillStyle = '#1d1a17'; g.font = `24px ${MICH}`; g.fillText(tag, 34, h * .965); g.textAlign = 'right'; g.fillText(i === 3 ? 'TYPE I' : 'TYPE II', w - 34, h * .965);
+  const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,.08)'); gr.addColorStop(1, 'rgba(60,40,20,.12)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); t.needsUpdate = true };
+const SPINE = ['#c93f1c', '#ef9130', '#3d647c', '#d8392a'];
+const drawSpine = (t, i, name, tag) => { const g = t.g, w = g.canvas.width, h = g.canvas.height; g.fillStyle = '#f1e8d3'; g.fillRect(0, 0, w, h); g.fillStyle = SPINE[i]; g.fillRect(0, 0, 70, h); g.fillRect(w - 150, 0, 150, h); g.fillStyle = '#fff'; g.font = `26px ${MICH}`; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText('A', 35, h / 2 + 2); g.fillText(tag, w - 75, h / 2 + 2); g.textAlign = 'left'; g.fillStyle = '#22265c'; fit(g, name, 96, h / 2 + 3, 54, w - 270, HAND); t.needsUpdate = true };
+
+const makeTape = (i, name, tag, shell) => {
+  const g = group(rig), o = { g, i, name, tag };
+  const s = rr(CW, CH, .24); s.holes.push(pill(), ...(shell.transparent ? [] : []));
+  const body = mesh(ext(s, CT, .06, 3, 16), shell, g, 0, 0, CT / 2);
+  const tz = new THREE.Shape(); tz.moveTo(-2.62, -CH / 2 + .02); tz.lineTo(2.62, -CH / 2 + .02); tz.lineTo(2.36, -1.5); tz.lineTo(-2.36, -1.5); tz.closePath();
+  mesh(ext(tz, .86, .04), shell, g, 0, 0, .43);
+  for (const [x, y, r] of [[-CAPX + .02, -2.1, .17], [CAPX - .02, -2.1, .17], [-1.1, -1.95, .12], [1.1, -1.95, .12]]) mesh(cyl(r, .02, 24), M.matte, g, x, y, .432, false);
+  mesh(backLiner, std({ color: i === 2 ? '#8e9698' : '#2b2622', roughness: .8 }), g, 0, 0, -.27);
+  // tape and hubs
+  const hubW = std({ color: '#cfc8b8', roughness: .5 }), hubM = [hubW, std({ color: '#dda02c', roughness: .5 }), std({ color: '#b9c6cb', roughness: .5 }), hubW][i];
+  o.reels = [-1, 1].map(k => { const r = group(g, k * HX, .15, 0), pk = mesh(packG, packM, r); mesh(hubG, hubM, r, 0, 0, .19); mesh(cyl(.05, .02, 12), M.red, r, .62, 0, .195, false, false); const bl = mesh(new THREE.RingGeometry(.28, .5, 40), blurM.clone(), r, 0, 0, .196, false, false); return { r, pk, bl } });
+  mesh(windowG, phy({ color: shell.transparent ? shell.color : '#cfe2e0', transparent: true, opacity: .05, roughness: .08, depthWrite: false }), g, 0, 0, CT / 2 - .05, false); mesh(windowG, M.glass, g, 0, 0, CT / 2 - .045, false, false);
+  const sc = tex(512, 128, (c, w, h) => { c.strokeStyle = c.fillStyle = 'rgba(245,250,248,.9)'; c.lineWidth = 4; c.font = COND.replace('%', 36); c.textAlign = 'center'; for (let n = 0; n <= 10; n++) { const x = 26 + n * 46; c.beginPath(); c.moveTo(x, h); c.lineTo(x, h - (n % 5 ? 26 : 44)); c.stroke(); if (n % 5 === 0) c.fillText(String(100 - n * 10), x + (n === 0 ? 10 : n === 10 ? -10 : 0), h - 56) } });
+  mesh(new THREE.PlaneGeometry(1.25, .31), new THREE.MeshBasicMaterial({ map: sc, transparent: true, opacity: .75, depthWrite: false }), g, 0, -.4, CT / 2 - .03, false, false);
+  // paper label, cut out around the window
+  const L = rr(7.0, 3.92, .14, 0, .3); L.holes.push(rr(5.12, 1.84, .92, 0, .15, THREE.Path)); const lg = planar(new THREE.ShapeGeometry(L, 20), 7.0, 3.92, 0, .3);
+  o.label = tex(1400, 784, () => { }); mesh(lg, std({ map: o.label, roughness: .72 }), g, 0, 0, CT / 2 + .004, false);
+  o.spine = tex(1200, 84, () => { }); mesh(new THREE.PlaneGeometry(6.9, .483).rotateX(-PI / 2), std({ map: o.spine, roughness: .7 }), g, 0, CH / 2 + .004, 0, false);
+  for (const [x, y] of [[-3.55, 2.17], [3.55, 2.17], [-3.55, -2.17], [3.55, -2.17]]) screw(g, x, y, CT / 2 - .015, .95); screw(g, 0, -1.78, .41, .95);
+  for (const x of [-2.62, 2.62]) { mesh(cyl(.13, .02, 20), M.matte, g, x * 1.17, -2.05, CT / 2 + .001, false) }
+  // tape running along the open edge
+  mesh(new THREE.BoxGeometry(4.2, .012, .36), packM, g, 0, -CH / 2 - .004, 0, false);
+  for (const x of [-3.3, 3.3]) mesh(cyl(.17, .4, 20), M.white, g, x, -2.0, 0, false);
+  o.wind = p => { const f2 = FULL * FULL, h2 = HUB * HUB; o.rL = sqrt(f2 - p * (f2 - h2)); o.rR = sqrt(h2 + p * (f2 - h2)); o.reels[0].pk.scale.set(o.rL, o.rL, 1); o.reels[1].pk.scale.set(o.rR, o.rR, 1) };
+  o.relabel = (n = o.name) => { o.name = n; drawLabel(o.label, i, n, tag); drawSpine(o.spine, i, n, tag) }; o.relabel(); o.wind(0); return o;
+};
+const tapes = [
+  makeTape(0, 'Night Drive', 'C-60', std({ color: '#1b1918', roughness: .42 })),
+  makeTape(1, 'Sunny Side', 'C-60', phy({ color: '#d9741c', roughness: .12, transparent: true, opacity: .42, clearcoat: 1, clearcoatRoughness: .08 })),
+  makeTape(2, 'Rainy Day', 'C-90', std({ color: '#d9d6cc', roughness: .4 })),
+  makeTape(3, 'Your song here', 'C-46', std({ color: '#3a3f45', roughness: .4 }))];
+
+// rack
+RACK.forEach(y => { well(7.84, .74, 5.4, 0, y, -.05); mesh(new THREE.BoxGeometry(7.6, .03, 1.2), std({ color: '#5b2018', roughness: 1 }), rig, 0, y - .34, -.9, false) });
+
+// ---------- door ----------
+const door = group(rig, 0, DOORY, 0);
+const DH = 6.16;
+{
+  const f = rr(8.8, DH, .2, 0, DH / 2); f.holes.push(hole(8.14, DH - .62, .16, 0, DH / 2 + .02));
+  mesh(ext(f, .16, .04, 3), std({ color: '#2a2724', metalness: .9, roughness: .3 }), door, 0, 0, .05);
+  const pane = ext(rr(8.2, DH - .56, .16, 0, DH / 2 + .02), .06, .015); mesh(pane, M.glass, door, 0, 0, 0, false, false); mesh(pane, new THREE.MeshBasicMaterial({ color: '#1a0f08', transparent: true, opacity: .06, depthWrite: false }), door, 0, 0, -.01, false, false);
+  const pr = tex(1628, 90, (g, w, h) => { g.fillStyle = 'rgba(240,232,214,.82)'; g.textBaseline = 'middle'; g.font = COND.replace('%', 36); g.letterSpacing = '5px'; g.textAlign = 'left'; g.fillText('AUTO STOP', 14, h / 2); g.textAlign = 'right'; g.fillText('DUAL CAPSTAN', w - 14, h / 2) });
+  mesh(new THREE.PlaneGeometry(8.0, .44), new THREE.MeshBasicMaterial({ map: pr, transparent: true, depthWrite: false }), door, 0, .58, .012, false, false);
+  // streaks of window light on the glass
+  const st = tex(512, 384, (g, w, h) => { const q = (x, k, a) => { const l = g.createLinearGradient(x, 0, x + k, 0); l.addColorStop(0, `rgba(255,255,255,${a})`); l.addColorStop(1, `rgba(255,255,255,${a * .25})`); g.fillStyle = l; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + k, 0); g.lineTo(x + k - 190, h); g.lineTo(x - 190, h); g.fill() }; q(150, 110, .065); q(275, 22, .045); q(470, 60, .035) });
+  mesh(planar(new THREE.ShapeGeometry(rr(8.14, DH - .62, .16, 0, DH / 2 + .02)), 8.14, DH - .62, 0, DH / 2 + .02), new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), door, 0, 0, .014, false, false);
+  // carrier rails that hold the cassette
+  for (const s of [-1, 1]) { mesh(new RoundedBoxGeometry(.2, 4.4, .95, 2, .05), M.black, door, s * 3.93, 3.4, -.6); mesh(new THREE.BoxGeometry(.05, 1.3, .3), M.steel, door, s * 3.83, 4.2, -.28) }
+  for (const s of [-1, 1]) mesh(new RoundedBoxGeometry(.55, .1, .8, 2, .03), M.black, door, s * 3.45, .95, -.62);
+  for (const s of [-1, 1]) screw(door, s * 4.24, .16, .06, .8), screw(door, s * 4.24, DH - .16, .06, .8);
+}
+// ---------- VU meters ----------
+const VUA = f => (-46 + 92 * f) * PI / 180; // needle law: deflection follows voltage, like the real thing
+const vuFrac = db => Math.pow(10, db / 20) / Math.pow(10, 3 / 20);
+const vuTex = tex(1024, 656, (g, w, h) => {
+  const bg = g.createRadialGradient(w / 2, h * 1.02, 40, w / 2, h * .9, w * .62); bg.addColorStop(0, '#fff6d6'); bg.addColorStop(.5, '#fbdc8c'); bg.addColorStop(1, '#cf8f34'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  const cx = w / 2, cy = h * 1.06, R = h * .78, P = (f, r) => { const a = VUA(f); return [cx + sin(a) * r, cy - cos(a) * r] };
+  const arc = (a, b, r, lw, c) => { g.strokeStyle = c; g.lineWidth = lw; g.beginPath(); g.arc(cx, cy, r, VUA(a) - PI / 2, VUA(b) - PI / 2); g.stroke() };
+  arc(vuFrac(-20), vuFrac(0), R, 5, '#241a10'); arc(vuFrac(0), 1, R + 8, 20, '#b8250e');
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const db of [-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3]) { const f = vuFrac(db), c = db >= 0 ? '#b8250e' : '#241a10', [x1, y1] = P(f, R), [x2, y2] = P(f, R + 32), [x, y] = P(f, R + 60); g.strokeStyle = c; g.lineWidth = 6; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.fillStyle = c; g.font = COND.replace('%', 54); g.fillText(String(abs(db)), x, y) }
+  for (let i = 0; i <= 10; i++) { const f = vuFrac(0) * i / 10, [x1, y1] = P(f, R - 12), [x2, y2] = P(f, R - 30); g.strokeStyle = '#241a10'; g.lineWidth = 3; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke() }
+  g.fillStyle = '#241a10'; g.font = `62px ${MICH}`; g.fillText('VU', cx, h * .62); g.font = COND.replace('%', 58); g.fillText('−', 70, h * .5); g.fillStyle = '#b8250e'; g.fillText('+', w - 70, h * .5);
+});
+const needleShadowM = new THREE.MeshBasicMaterial({ color: '#3a1f08', transparent: true, opacity: .28, depthWrite: false });
+const vus = [-1, 1].map(s => {
+  const x = s * VUX, z = -.42; well(VUW + .04, VUH + .04, .5, x, VUY, -.05);
+  const faceM = new THREE.MeshBasicMaterial({ map: vuTex }); mesh(new THREE.PlaneGeometry(VUW, VUH), faceM, rig, x, VUY, z, false, false);
+  const pv = [x, VUY + VUH / 2 - VUH * 1.06], sh = group(rig, pv[0] + .05, pv[1] - .06, z + .01), n = group(rig, pv[0], pv[1], z + .14), L = VUH * .93;
+  mesh(new THREE.PlaneGeometry(.045, L), needleShadowM, sh, 0, L / 2, 0, false, false);
+  mesh(new THREE.BoxGeometry(.026, L, .012), std({ color: '#120c08', roughness: .5 }), n, 0, L / 2, 0, false, false);
+  const hub = new THREE.Shape(); hub.moveTo(-.78, -1); hub.lineTo(.78, -1); hub.lineTo(.78, -.72); hub.quadraticCurveTo(0, -.32, -.78, -.72); mesh(ext(hub, .1, .02), M.gloss, rig, x, VUY, z + .24, false);
+  screw(rig, x, VUY - .82, z + .25, .8, .4, false);
+  const bz = rr(VUW, VUH, .16); bz.holes.push(hole(VUW - .2, VUH - .2, .1, 0, 0)); mesh(ext(bz, .3, .04), M.gloss, rig, x, VUY, -.03);
+  mesh(ext(rr(VUW - .16, VUH - .16, .1), .04, .01), M.glass, rig, x, VUY, -.08, false, false);
+  return { n, sh, faceM, a: 0, v: 0 };
+});
+
+// ---------- fluorescent spectrum display ----------
+const VF = { w: 480, h: 354, bars: new Float32Array(12), peak: new Float32Array(12), hold: new Float32Array(12), on: 0 };
+VF.t = tex(VF.w, VF.h, () => { }); well(2.7, VUH + .04, .5, 0, VUY, -.05);
+mesh(new THREE.PlaneGeometry(2.66, VUH), new THREE.MeshBasicMaterial({ map: VF.t, toneMapped: false }), rig, 0, VUY, -.3, false, false);
+{ const bz = rr(2.66, VUH, .16); bz.holes.push(hole(2.46, VUH - .2, .1, 0, 0)); mesh(ext(bz, .26, .04), M.gloss, rig, 0, VUY, -.03); mesh(ext(rr(2.5, VUH - .16, .1), .04, .01), M.glass, rig, 0, VUY, -.08, false, false) }
+const drawVFD = (icon, time) => {
+  const g = VF.t.g, { w, h, on } = VF; g.globalCompositeOperation = 'source-over'; g.shadowBlur = 0; g.fillStyle = '#050a0a'; g.fillRect(0, 0, w, h);
+  g.fillStyle = 'rgba(70,130,120,.07)'; for (let y = 0; y < h; y += 5) g.fillRect(0, y, w, 1);
+  const X0 = 40, BW = 26, GAP = 34, N = 14, Y0 = h - 78, SH = 10.5, C = i => i > 11 ? [255, 92, 52] : [96, 255, 214];
+  for (let b = 0; b < 12; b++) { const lit = VF.bars[b] * N, pk = min(N - 1, floor(VF.peak[b] * N)); for (let i = 0; i < N; i++) { const a = on * (i === pk && VF.peak[b] > .04 ? 1 : clamp(lit - i)); const [r, G, B] = C(i); g.fillStyle = `rgba(${r},${G},${B},${.055 + a * .945})`; g.fillRect(X0 + b * GAP, Y0 - i * (SH + 4), BW, SH) } }
+  g.fillStyle = `rgba(96,255,214,${.06 + on * .9})`; g.font = COND.replace('%', 30); g.textAlign = 'center'; g.textBaseline = 'middle';['60', '250', '1k', '4k', '12k'].forEach((s, i) => g.fillText(s, X0 + BW / 2 + i * 2.75 * GAP, h - 40));
+  if (on > .02) { g.globalAlpha = on; g.textAlign = 'right'; g.font = COND.replace('%', 40); g.fillText(time, w - 38, 42); g.textAlign = 'left'; g.fillText(icon, 40, 42); g.globalAlpha = 1;
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = .4 * on; g.filter = 'blur(6px)'; g.drawImage(g.canvas, 0, 0); g.filter = 'none'; g.globalAlpha = 1 }
+  VF.t.needsUpdate = true;
+};
+
+// ---------- tape counter ----------
+const drumTex = tex(128, 1280, (g, w, h) => { g.fillStyle = '#131110'; g.fillRect(0, 0, w, h); g.fillStyle = '#f2ecdc'; g.font = `96px ${MICH}`; g.textAlign = 'center'; g.textBaseline = 'middle'; for (let i = 0; i < 10; i++) { g.save(); g.translate(w / 2, h - (i + .5) * 128); g.scale(.82, 1); g.fillText(String(i), 0, 6); g.restore() } });
+well(1.2, .6, .9, -3.72, .06, -.05);
+const drums = [0, 1, 2].map(i => {
+  // v runs around the drum; each cell is a tenth of a turn, digit 0 centred at the front
+  const q = new THREE.PlaneGeometry(.32, 1, 1, 60), a = q.attributes.position; for (let k = 0; k < a.count; k++) { const t = (a.getY(k) + .5) * TAU - TAU / 20; a.setXYZ(k, a.getX(k), sin(t) * .42, cos(t) * .42) } q.computeVertexNormals();
+  const o = mesh(q, std({ map: drumTex, roughness: .5 }), rig, -3.72 + (i - 1) * .345, .06, -.46, false); return o });
+mesh(ext(rr(1.08, .46, .05), .03, .008), M.glass, rig, -3.72, .06, -.03, false, false);
+const resetBtn = group(rig, -2.62, .06, 0); mesh(lathe([[.2, 0], [.27, 0], [.27, .06], [.23, .1], [.2, .06]], 32), M.chrome, resetBtn); const resetCap = mesh(lathe([[.18, -.15], [.18, .15], [.14, .19], [0, .2]], 32), M.black, resetBtn);
+
+// ---------- sound selector: three interlocked lamp buttons ----------
+const modeBtns = ['clean', 'stadium', 'radio'].map((id, i) => { const x = -3.72 + i * 1.55; well(1.36, .5, .7, x, -.84, -.05);
+  const g = group(rig, x, -.84, 0), m = phy({ color: '#8a4a16', roughness: .3, emissive: ['#ffb454', '#ffb454', '#ffb454'][i], emissiveIntensity: 0, clearcoat: .6, clearcoatRoughness: .15 });
+  mesh(new RoundedBoxGeometry(1.26, .4, .7, 4, .06), M.steel, g, 0, 0, -.1); const lens = mesh(new RoundedBoxGeometry(1.0, .16, .1, 3, .04), m, g, 0, 0, .25, false);
+  return { id, g, m, x: 0, v: 0, lamp: 0, glow: glow(rig, x, -.84, .32, 2.2, '#ff9a34') } });
+
+// ---------- volume knob ----------
+const knob = group(rig, 3.02, -.45, 0), KR = .92; knob.scale.setScalar(.8);
+const knobTurn = group(knob);
+{
+  mesh(lathe([[.9, 0], [1.03, 0], [1.03, .03], [1, .06], [.9, .06]], 64), M.black, knob);
+  const s = new THREE.Shape(), n = 72; for (let i = 0; i <= n * 2; i++) { const a = i / (n * 2) * TAU, r = i % 2 ? KR : KR - .035; s[i ? 'lineTo' : 'moveTo'](cos(a) * r, sin(a) * r) } mesh(ext(s, .62, .03, 2), M.steel, knobTurn, 0, 0, .68);
+  mesh(lathe([[.87, .66], [.86, .74], [.8, .78], [.77, .76]], 96), M.chrome, knobTurn);
+  // spun cap: its highlights stay with the light while the knob turns, as on real turned aluminium
+  const spun = tex(1024, 1024, (g, w) => { const c = w / 2, cg = g.createConicGradient(-.9, c, c), k = [[0, 250], [.09, 150], [.2, 205], [.27, 138], [.42, 175], [.5, 252], [.6, 150], [.7, 200], [.78, 135], [.92, 180], [1, 250]]; k.forEach(([p, v]) => cg.addColorStop(p, `rgb(${v},${v - 2},${v - 7})`)); g.fillStyle = cg; g.fillRect(0, 0, w, w); for (let r = 2; r < c; r += 1.4) { const v = rnd(); g.strokeStyle = v < .5 ? `rgba(0,0,0,${v * .16})` : `rgba(255,255,255,${(v - .5) * .2})`; g.lineWidth = 1; g.beginPath(); g.arc(c, c, r, 0, TAU); g.stroke() } });
+  mesh(planar(new THREE.CircleGeometry(.79, 72), 1.58, 1.58), std({ map: spun, metalness: .72, roughness: .34 }), knob, 0, 0, .762, false);
+  mesh(lathe([[.25, .765], [.23, .775], [.2, .77], [0, .775]], 40), M.chrome, knob);
+  mesh(new RoundedBoxGeometry(.07, .4, .03, 2, .012), M.red, knobTurn, 0, .56, .775, false);
+  mesh(new THREE.BoxGeometry(.06, .02, .5), M.red, knobTurn, 0, KR - .005, .4, false);
+}
+
+// ---------- piano keys ----------
+well(8.94, 2.78, 1.3, 0, -3.02, -.05);
+const KEYS = ['rew', 'play', 'ff', 'stop', 'pause', 'eject'], NAMES = { rew: 'REWIND', play: 'PLAY', ff: 'F.FWD', stop: 'STOP', pause: 'PAUSE', eject: 'EJECT' };
+const keyIcon = { play: 'M-30-40L44 0-30 40Z', rew: 'M0-36V36L-56 0ZM56-36V36L0 0Z', ff: 'M0-36V36L56 0ZM-56-36V36L0 0Z', stop: 'M-34-34H34V34H-34Z', pause: 'M-36-38H-10V38H-36ZM10-38H36V38H10Z', eject: 'M0-42L46 10H-46ZM-46 24H46V42H-46Z' };
+const keyG = (() => { // side profile (depth, height) swept across the width
+  const s = new THREE.Shape(); s.moveTo(-.9, 0); s.lineTo(.12, 0); s.quadraticCurveTo(.2, -.02, .22, -.12); s.bezierCurveTo(.26, -.8, .3, -1.35, .62, -2.0); s.quadraticCurveTo(.69, -2.2, .6, -2.34); s.quadraticCurveTo(.52, -2.44, .38, -2.44); s.lineTo(-.9, -2.44); s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: 1.38 - .09, bevelEnabled: true, bevelThickness: .045, bevelSize: .045, bevelOffset: -.045, bevelSegments: 3, curveSegments: 18 }); g.translate(0, 0, -(1.38 - .09) / 2); g.rotateY(PI / 2); g.scale(1, 1, 1);
+  // after the turn, depth (x) points to -z; flip it to face the viewer
+  g.rotateY(PI); return planar(g, 1.38, 2.44, 0, -1.22) })();
+const keys = KEYS.map((id, i) => { const t = tex(414, 732, (g, w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, 'rgba(70,64,56,.55)'); l.addColorStop(.12, 'rgba(70,64,56,.0)'); g.fillStyle = l; g.fillRect(0, 0, w, h);
+    g.save(); g.translate(w / 2, h * .43); g.scale(1.3, 1.3); const p = new Path2D(keyIcon[id]); g.fillStyle = 'rgba(255,255,255,.9)'; g.translate(0, 3); g.fill(p); g.translate(0, -3); g.fillStyle = id === 'play' ? '#a81f0a' : '#191614'; g.fill(p); g.restore();
+    g.fillStyle = '#191614'; g.font = COND.replace('%', 74); g.letterSpacing = '4px'; g.textAlign = 'center'; g.fillText(NAMES[id], w / 2 + 2, h * .7) });
+  const p = group(rig, -3.66 + i * 1.464, -1.8, -.02); mesh(keyG, std({ color: '#dcd8cf', map: t, metalnessMap: t, metalness: .92, roughness: .27 }), p); return { id, p, a: 0, v: 0, latched: false, held: false } });
+
+// ---------- speakers ----------
+const paper = tex(512, 512, (g, w) => { const c = w / 2; g.fillStyle = '#45403b'; g.fillRect(0, 0, w, w); for (let r = 4; r < c; r += 9) { g.strokeStyle = `rgba(0,0,0,${.18 + rnd() * .2})`; g.lineWidth = 2; g.beginPath(); g.arc(c, c, r, 0, TAU); g.stroke() } for (let i = 0; i < 5000; i++) { g.fillStyle = `rgba(${rnd() < .5 ? '255,240,220' : '0,0,0'},${rnd() * .1})`; g.fillRect(rnd() * w, rnd() * w, 2, 1 + rnd() * 3) } });
+const speakers = [-1, 1].map(s => { const g = group(rig, s * SPX, SPY, 0); mesh(cyl(1.4, .05, 48), M.matte, g, 0, 0, -1.4, false);
+  const ringS = disc(1.52, 0, 0, THREE.Shape); ringS.holes.push(disc(1.24)); mesh(ext(ringS, .13, .045, 3, 48), std({ color: '#2a2725', metalness: .85, roughness: .32 }), g, 0, 0, .1);
+  mesh(lathe([[1.27, -.01], [1.27, .1], [1.23, .1], [1.23, -.01]], 80), M.chrome, g, 0, 0, .012);
+  for (let i = 0; i < 8; i++) screw(g, cos(i * TAU / 8 + .39) * 1.395, sin(i * TAU / 8 + .39) * 1.395, .09, .72);
+  const sur = mesh(lathe([[1.27, -.1], [1.22, -.02], [1.15, .02], [1.08, -.02], [1.02, -.12]], 72), M.rubber, g);
+  const cone = group(g), cg = lathe([[1.03, -.12], [.8, -.3], [.55, -.46], [.38, -.55]], 72); planar(cg, 2.1, 2.1); mesh(cg, std({ map: paper, roughness: .85, side: THREE.DoubleSide }), cone);
+  mesh(lathe([[.42, -.54], [.38, -.44], [.25, -.34], [0, -.29]], 48), M.gloss, cone); return { cone, sur, x: 0, v: 0 } });
+// ---------- the machine ----------
+const SONGS = [
+  { bpm: 92, key: 0, decay: 2.2, drums: 1, chords: [[57, 60, 64, 67], [53, 57, 60, 64], [48, 52, 55, 59], [55, 59, 62, 65]], mel: [76, 0, 72, 74, 76, 79, 74, 0, 72, 0, 69, 72, 76, 0, 72, 0, 67, 0, 71, 72, 76, 74, 72, 0, 74, 0, 71, 67, 69, 71, 74, 0] },
+  { bpm: 120, key: 5, decay: 4.5, drums: 1.3, chords: [[48, 52, 55, 60], [55, 59, 62, 67], [57, 60, 64, 69], [53, 57, 60, 65]], mel: [72, 76, 79, 76, 74, 71, 74, 0, 72, 76, 81, 79, 77, 0, 72, 74, 76, 0, 79, 84, 83, 79, 74, 0, 76, 72, 69, 72, 77, 76, 74, 0] },
+  { bpm: 68, key: -4, decay: 1.1, drums: .25, chords: [[57, 60, 64, 67], [50, 53, 57, 60], [55, 59, 62, 65], [48, 52, 55, 59]], mel: [76, 0, 0, 72, 74, 0, 0, 69, 71, 0, 74, 0, 72, 0, 0, 0, 69, 0, 72, 0, 77, 0, 74, 0, 71, 0, 0, 67, 72, 0, 0, 0] }];
+Sound.compose(SONGS, () => wake());
+tapes.forEach(t => { t.pos = 0; t.buf = null; t.angle = [0, 0]; t.seat = 'rack' });
+
+const D = { power: false, run: null, cur: 0, busy: false, queued: null, doorOpen: false, doorA: 0, doorV: 0, speed: 0, motor: 0, lamp: 0, led: 0, count: 0, countV: 0, resetting: false, bat: { x: -1, v: 0 }, reset: { x: 0, v: 0, held: false }, bridge: { x: 0, v: 0 }, pinch: { x: 0, v: 0 }, volume: .8, knob: .8, cap: 0, engage: 0, files: [], track: 0, loading: false };
+tapes[0].seat = 'door';
+let T = 0, awake = 0, shadowDirty = true, timers = [];
+const wake = (s = 1.2) => { awake = max(awake, T + s) };
+const wait = s => new Promise(r => { timers.push([T + s, r]); wake(s + 1) });
+const key = id => keys.find(k => k.id === id), say = s => { $('live').textContent = s };
+const spring = (o, target, w, z, dt) => { const n = 4, h = dt / n; for (let i = 0; i < n; i++) { o.v += (w * w * (target - o.x) - 2 * z * w * o.v) * h; o.x += o.v * h } if (abs(o.v) > .004 || abs(target - o.x) > .002) { wake(.4); shadowDirty = true } else { o.x = target; o.v = 0 } return o.x };
+
+const tapeIn = () => D.cur !== null && tapes[D.cur].seat === 'door';
+const buffer = t => t.buf || (t.i < 3 ? (t.buf = Sound.buffer(t.i)) : null);
+const release = (...ids) => { let any = false; for (const id of ids) { const k = key(id); if (k.latched) { k.latched = false; any = true } } return any };
+const autoStop = () => { if (release('play', 'rew', 'ff')) { Sound.fx('release'); say('Stopped') } };
+
+const press = id => {
+  Sound.init(); navigator.vibrate?.(12); wake(2);
+  const k = key(id); k.held = true;
+  if (id === 'eject') { Sound.fx('eject'); release('play', 'rew', 'ff', 'pause'); toggleDoor(); return }
+  if (id === 'stop') { if (release('play', 'rew', 'ff', 'pause')) Sound.fx('stop'); else Sound.fx('pause'); say('Stopped'); return }
+  if (id === 'pause') { k.latched = !k.latched; Sound.fx(k.latched ? 'pause' : 'release'); say(k.latched ? 'Paused' : 'Pause off'); return }
+  Sound.fx(id);
+  if (D.cur === null) { say('No cassette'); return } // safety lever: the key will not latch without a cassette
+  if (release(...['play', 'rew', 'ff'].filter(x => x !== id))) Sound.fx('release');
+  k.latched = true; say(NAMES[id] + ', ' + tapes[D.cur].name);
+  if (D.doorOpen && !D.busy) toggleDoor(false);
+};
+const lift = () => keys.forEach(k => { if (k.held) { k.held = false; wake() } });
+
+const toggleDoor = async (open = !D.doorOpen) => {
+  if (D.busy || open === D.doorOpen) return; D.busy = true;
+  if (open) { await wait(.16); D.doorOpen = true; Sound.fx('doorOpen'); await wait(.75) }
+  else { D.doorOpen = false; await wait(.2); Sound.fx('doorClose'); await wait(.12) }
+  D.busy = false; next();
+};
+const next = () => { if (D.queued !== null) { const q = D.queued; D.queued = null; insert(q) } };
+const fly = (t, to, dur) => new Promise(r => { t.fly = { to, t: 0, dur, done: () => { t.fly = null; t.seat = to; r() } }; t.seat = 'air'; Sound.fx(to === 'door' ? 'rack' : 'slideOut'); wake(dur + 1) });
+const insert = async i => { // swap cassettes; tapping the one in the deck puts it away
+  Sound.init(); if (D.busy) { D.queued = i; return } D.busy = true;
+  const again = key('play').latched, old = D.cur; if (release('play', 'rew', 'ff')) Sound.fx('release');
+  if (!D.doorOpen) { await wait(.14); D.doorOpen = true; Sound.fx('doorOpen'); await wait(.6) }
+  const moves = [];
+  if (old !== null) { D.cur = null; moves.push(fly(tapes[old], 'rack', 1.15).then(() => Sound.fx('rack'))) }
+  if (old !== i) {
+    if (moves.length) await wait(.5);
+    const m = fly(tapes[i], 'door', 1.2); await m; Sound.fx('seat'); D.cur = i; await wait(.16); D.doorOpen = false; await wait(.2); Sound.fx('doorClose'); await wait(.2); say(tapes[i].name + ' loaded');
+    if (again || D.autoplay) { D.autoplay = false; const k = key('play'); k.held = true; Sound.fx('play'); k.latched = true; await wait(.14); k.held = false }
+  }
+  await Promise.all(moves); D.busy = false; next();
+};
+const setPower = on => { D.power = on; Sound.init(); Sound.fx('power'); navigator.vibrate?.(8); wake(3); say(on ? 'Power on' : 'Power off') };
+const setMode = m => { Sound.init(); Sound.setMode(m); Sound.fx('button'); wake(2); say(m + ' sound') };
+const setVolume = v => { const a = floor(D.volume * 20); D.volume = clamp(v); if (floor(D.volume * 20) !== a) Sound.fx('detent'); Sound.setVolume(D.volume); wake() };
+const doReset = () => { Sound.init(); Sound.fx('reset'); D.resetting = true; D.reset.held = true; wake(2) };
+
+// your own songs go on the fourth cassette
+const loadTrack = async i => { const t = tapes[3]; D.loading = true; D.track = i; t.buf = null; t.pos = 0; const f = D.files[i]; t.relabel(f.name.replace(/\.[^.]+$/, '')); wake();
+  try { const b = await Sound.ac.decodeAudioData(await f.arrayBuffer()); if (D.files[i] === f) t.buf = b } catch { t.relabel("Can't play this file"); say("Can't play that file"); autoStop() } D.loading = false; wake() };
+const picker = $('file');
+picker.onchange = () => { if (!picker.files.length) return; Sound.init(); D.files = [...picker.files]; picker.value = ''; if (D.cur === 3) { Sound.halt(); D.run = null } loadTrack(0); D.autoplay = true; if (D.cur !== 3) insert(3); else { D.autoplay = false; if (!key('play').latched) { press('play'); setTimeout(lift, 150) } } };
+picker.addEventListener('cancel', () => { if (D.files.length && D.cur !== 3) insert(3) });
+const pickTape = i => i === 3 && D.cur !== 3 ? (Sound.init(), picker.click()) : insert(i);
+
+// ---------- transport: what the levers, door and motor add up to ----------
+const setRun = want => {
+  const t = tapes[D.cur ?? 0];
+  if (D.run === 'play') { const p = Sound.halt(D.power ? 0 : .3); if (p !== null) t.pos = min(p, t.buf?.duration ?? p) }
+  if (D.run === 'rew' || D.run === 'ff') Sound.windStop();
+  D.run = want; D.engage = T;
+  if (want === 'rew' || want === 'ff') Sound.wind(want === 'ff' ? 1 : -1);
+  if (want === 'play') D.started = false;
+};
+const ended = () => { const t = tapes[D.cur]; if (!t) return; t.pos = t.buf ? t.buf.duration : 0; D.run = null; if (D.cur === 3 && D.track < D.files.length - 1) loadTrack(D.track + 1); else autoStop() };
+const transport = dt => {
+  const t = D.cur !== null ? tapes[D.cur] : null, ready = t && tapeIn() && D.doorA < .02 && !D.doorOpen, b = t && Sound.ac ? buffer(t) : null;
+  const lat = ['play', 'rew', 'ff'].find(k => key(k).latched), on = D.power && ready && !!lat;
+  let want = on && b ? (lat === 'play' ? (key('pause').latched ? null : 'play') : lat) : null;
+  if (t && !t.buf && t.i === 3 && lat && !D.loading) autoStop();
+  // PLAY at the end of a tape rewinds it first, then plays
+  if (want === 'play' && D.run !== 'play' && t.pos >= b.duration - .03) D.auto = true; if (want !== 'play' || t.pos <= 0) D.auto = false; const back = D.auto; if (back) want = 'rew';
+  if (want === 'rew' && !back && t.pos <= 0 || want === 'ff' && b && t.pos >= b.duration) { want = null; autoStop() }
+  if (want !== D.run) setRun(want);
+  if (D.run === 'play' && !D.started && T - D.engage > .2) { D.started = true; Sound.start(b, t.pos, ended) }
+  D.motor = on ? 1 : 0; const rolling = D.run === 'play' && D.started;
+  if (D.sm !== `${on}${rolling}${Sound.mode}`) { D.sm = `${on}${rolling}${Sound.mode}`; Sound.setMotor(on, rolling) }
+  const target = rolling ? 1 : D.run === 'ff' ? 14 : D.run === 'rew' ? -14 : 0, tau = rolling ? .06 : target ? .38 : D.power ? .09 : .32;
+  D.speed += (target - D.speed) * (1 - exp(-dt / tau)); if (abs(D.speed) < .002 && !target) D.speed = 0;
+  D.capV = (D.capV || 0) + (D.motor - (D.capV || 0)) * (1 - exp(-dt / .25));
+  if (t && t.buf) {
+    if (rolling) { const p = Sound.pos(); if (p !== null) t.pos = p } else if (D.speed) t.pos = clamp(t.pos + D.speed * dt, 0, t.buf.duration);
+    t.wind(t.pos / t.buf.duration);
+    if (D.speed) { const lin = 3.6 * D.speed * dt; t.angle[0] -= lin / t.rL; t.angle[1] -= lin / t.rR; t.reels.forEach((r, i) => { r.r.rotation.z = t.angle[i]; const w = abs(3.6 * D.speed / (i ? t.rR : t.rL)); r.bl.material.opacity = clamp((w - 14) / 18) * .72 });
+      D.count += lin / t.rR / TAU; spindles.forEach((s, i) => s.rotation.z = t.angle[i]) } else t.reels.forEach(r => r.bl.material.opacity = 0);
+  }
+  if (D.capV > .002) { capstans.forEach(c => c.rotation.z -= D.capV * 38 * dt); if (D.pinch.x > .9) pinch.forEach(p => p.r.rotation.z += D.capV * 9 * dt); wake(.4) }
+  if (D.run || D.speed) wake(.6);
+};
+
+// ---------- cassette flight ----------
+const V = (x, y, z) => new THREE.Vector3(x, y, z), tmp = V();
+const seatPose = (up = 0) => { const a = D.doorA, y = CY - DOORY + up, z = -.62; return { p: V(0, DOORY + y * cos(a) - z * sin(a), y * sin(a) + z * cos(a)), a } };
+const placeTape = (t, dt) => {
+  const ry = RACK[t.i], rz = .1 - CH / 2;
+  if (!t.fly) { if (t.seat === 'door') { const s = seatPose(); t.g.position.copy(s.p); t.g.rotation.x = s.a } else { t.g.position.set(0, ry, rz); t.g.rotation.x = PI / 2 } return }
+  const f = t.fly; f.t = min(1, f.t + dt / f.dur); let k = f.to === 'door' ? f.t : 1 - f.t; shadowDirty = true; wake(.5);
+  const A = V(0, ry, rz), B = V(0, ry, 3.1), up = seatPose(4.9), S = seatPose(), c1 = V(0, ry + 1, 8.5), c2 = up.p.clone().add(V(0, 3 * cos(up.a), 3 * sin(up.a) + 1.5));
+  if (k < .26) { const u = k / .26; t.g.position.lerpVectors(A, B, u * u); t.g.rotation.x = PI / 2 }
+  else if (k < .7) { const u = (k - .26) / .44, v = 1 - u; t.g.position.set(0, 0, 0).addScaledVector(B, v * v * v).addScaledVector(c1, 3 * v * v * u).addScaledVector(c2, 3 * v * u * u).addScaledVector(up.p, u * u * u); t.g.rotation.x = mix(PI / 2, up.a, ease(clamp(u * 1.15))); t.g.rotation.z = sin(u * PI) * .06 * (t.i % 2 ? 1 : -1) }
+  else { const u = (k - .7) / .3, e = 1 - (1 - u) * (1 - u); t.g.position.lerpVectors(up.p, S.p, e); t.g.rotation.x = up.a; t.g.rotation.z = 0 }
+  if (f.t >= 1) { t.g.rotation.z = 0; f.done() }
+};
+
+// ---------- signal-driven parts ----------
+const wave = new Float32Array(1024), low = new Float32Array(256), freq = new Uint8Array(512);
+const BANDS = [...Array(13)].map((_, i) => 55 * Math.pow(15000 / 55, i / 12));
+let lastVFD = '';
+const signals = dt => {
+  const live = Sound.ac && Sound.ac.state === 'running', heat = 1 - exp(-dt / .28);
+  D.lamp += (D.power - D.lamp) * heat; D.led += (D.power - D.led) * (1 - exp(-dt / .03)); if (abs(D.power - D.lamp) > .004) wake(.4); else D.lamp = +D.power;
+  let level = 0;
+  vus.forEach((m, i) => { let f = 0; if (live && D.power) { Sound.an[i].getFloatTimeDomainData(wave); let s = 0; for (const x of wave) s += x * x; f = sqrt(s / 1024) * 5.6; if (f > .7) f = .7 + (f - .7) * .4; f = min(1.05, f) } level += f / 2;
+    const o = m.o || (m.o = { x: 0, v: 0 }), n = 4, h = dt / n; for (let j = 0; j < n; j++) { o.v += (182 * (f - o.x) - 2 * .8 * 13.5 * o.v) * h; o.x += o.v * h; if (o.x < -.01) { o.x = -.01; o.v *= -.25 } } if (abs(o.v) > .003) wake(.4);
+    const a = -VUA(o.x); m.n.rotation.z = a; m.sh.rotation.z = a; const L = .13 + D.lamp * (1.02 - level * .05 * D.lamp); m.faceM.color.setRGB(L, L * mix(.72, .97, D.lamp), L * mix(.5, .92, D.lamp)) });
+  // lamps
+  ledM.emissiveIntensity = D.led * .85; ledGlow.material.opacity = D.led * .5; bayLight.intensity = D.lamp * 16;
+  modeBtns.forEach(b => { const on = D.power && Sound.mode === b.id; b.lamp += (on - b.lamp) * (1 - exp(-dt / .09)); if (abs(on - b.lamp) > .01) wake(.3); b.m.emissiveIntensity = b.lamp * 1.9; b.glow.material.opacity = b.lamp * .4; b.g.position.z = -.0 - .13 * spring(b, Sound.mode === b.id ? 1 : b.held ? 1.2 : 0, 42, .5, dt) });
+  // spectrum with falling bars and held peaks
+  VF.on += (D.power - VF.on) * (1 - exp(-dt / .12)); let act = abs(D.power - VF.on) > .01;
+  if (live) { Sound.an[0].getByteFrequencyData(freq); const hz = Sound.ac.sampleRate / 1024; for (let b = 0; b < 12; b++) { let m = 0; const a = max(1, floor(BANDS[b] / hz)), e = max(a + 1, BANDS[b + 1] / hz); for (let k = a; k < e && k < 512; k++) m = max(m, freq[k]); const v = D.power ? clamp((m - 62 + b * 3) / 178) : 0; VF.bars[b] = max(v, VF.bars[b] - dt * 2.4); if (v >= VF.peak[b]) { VF.peak[b] = v; VF.hold[b] = .7 } else if ((VF.hold[b] -= dt) < 0) VF.peak[b] = max(0, VF.peak[b] - dt * .9); if (VF.peak[b] > 0) act = true } }
+  const s = floor(D.cur !== null ? tapes[D.cur].pos : 0), icon = D.busy ? 'LOAD' : D.cur === null ? 'NO TAPE' : D.loading ? 'WAIT' : key('pause').latched && key('play').latched ? 'PAUSE' : { play: 'PLAY', ff: 'F.FWD', rew: 'REW' }[D.run] || 'STOP', time = floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  if (act || lastVFD !== icon + time) { lastVFD = icon + time; drawVFD(icon, time); if (act) wake(.3) }
+  // speaker cones follow the bass
+  let x = 0; if (live) { Sound.low.getFloatTimeDomainData(low); let hi = 0; for (let i = 128; i < 256; i++) if (abs(low[i]) > abs(hi)) hi = low[i]; x = clamp(hi * 1.1, -1, 1) * min(1.3, D.volume * 1.5) }
+  speakers.forEach(p => { p.x += (x - p.x) * min(1, dt * 40); p.cone.position.z = p.x * .16; p.sur.scale.z = 1 + p.x * .5 });
+};
+
+// ---------- merge everything that never moves on its own, so phones draw far fewer pieces ----------
+const bake = (root, moving) => {
+  const skip = new Set(moving), sets = new Map(), inv = new THREE.Matrix4(); root.updateMatrixWorld(true); inv.copy(root.matrixWorld).invert();
+  const walk = o => { for (const c of [...o.children]) { if (skip.has(c)) continue; if (c.isMesh && c.visible && !c.material.transparent && c.children.length === 0) { const k = c.material.uuid + c.castShadow + c.receiveShadow; (sets.get(k) || sets.set(k, []).get(k)).push(c) } else walk(c) } }; walk(root);
+  for (const list of sets.values()) { if (list.length < 2) continue;
+    const g = list.map(m => { const n = new THREE.BufferGeometry(), s = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry; for (const a of ['position', 'normal', 'uv']) n.setAttribute(a, s.attributes[a].clone()); return n.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)) });
+    const m = mesh(mergeGeometries(g), list[0].material, root, 0, 0, 0, list[0].castShadow, list[0].receiveShadow); list.forEach(o => o.removeFromParent()) } };
+const movers = [door, bat, bridge, knobTurn, resetCap, ...spindles, ...capstans, ...pinch.map(p => p.arm), ...vus.flatMap(v => [v.n, v.sh]), ...drums, ...modeBtns.map(b => b.g), ...keys.map(k => k.p), ...speakers.flatMap(s => [s.cone, s.sur]), ...tapes.map(t => t.g)];
+bake(rig, movers); [door, bat, bridge, knobTurn, ...spindles, ...capstans].forEach(o => bake(o, [])); pinch.forEach(p => { bake(p.arm, [p.r]); bake(p.r, []) }); tapes.forEach(t => { bake(t.g, t.reels.map(r => r.r)); t.reels.forEach(r => bake(r.r, [r.pk])) });
+
+// ---------- pointer ----------
+const hits = [], hit = (w, h, d, x, y, z, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d)); m.position.set(x, y, z); m.visible = false; m.userData = o; rig.add(m); hits.push(m); return m };
+KEYS.forEach((id, i) => hit(1.464, 2.75, .7, -3.66 + i * 1.464, -3.02, 0, { down: () => press(id), up: lift }));
+modeBtns.forEach((b, i) => hit(1.5, .95, .5, -3.72 + i * 1.55, -.96, .1, { down: () => { b.held = true; setMode(b.id) }, up: () => { b.held = false; wake() } }));
+hit(1.5, 1.2, .8, 3.0, 9.98, .5, { down: () => setPower(!D.power) }); hit(1.1, .8, .5, -2.62, .1, .1, { down: doReset, up: () => { D.reset.held = false; wake() } });
+hit(2.2, 2.1, .8, 3.02, -.45, .4, { knob: true });
+RACK.forEach((y, i) => hit(8.6, .73, .4, 0, y, 0, { tap: () => pickTape(i) }));
+const doorHit = hit(8.8, 6.1, .2, 0, BAY[1], .1, { tap: () => { if (!D.busy) { if (!D.doorOpen) press('eject'), setTimeout(lift, 130); else toggleDoor(false) } } });
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), look = { x: 0, y: 0, tx: 0, ty: 0 };
+let grab = null;
+const pick = e => { const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); ray.setFromCamera(ndc, camera); hits.forEach(h => h.updateWorldMatrix(true, false)); return ray.intersectObjects(hits)[0]?.object.userData };
+const knobAngle = e => { const p = knob.getWorldPosition(tmp).project(camera), r = canvas.getBoundingClientRect(); return Math.atan2(-(e.clientY - r.top - (1 - p.y) / 2 * r.height), e.clientX - r.left - (p.x + 1) / 2 * r.width) };
+canvas.addEventListener('touchstart', e => { const o = pick(e.changedTouches[0]); if (o && (o.down || o.knob)) e.preventDefault() }, { passive: false });
+canvas.addEventListener('pointerdown', e => { if (e.button) return; const o = pick(e); grab = { o, x: e.clientX, y: e.clientY, moved: false, a: o?.knob ? knobAngle(e) : 0 }; if (o?.knob) Sound.init(); if (o?.down || o?.knob) canvas.setPointerCapture(e.pointerId); o?.down?.(); Sound.resume(); wake() });
+addEventListener('pointermove', e => {
+  if (!grab) { if (e.pointerType === 'mouse') { look.tx = (e.clientX / innerWidth - .5) * .2; wake(.6); const o = pick(e); canvas.style.cursor = o ? o.knob ? 'grab' : 'pointer' : 'default' } return }
+  if (grab.o?.knob) { const a = knobAngle(e); let d = grab.a - a; d = ((d + PI * 3) % TAU) - PI; grab.a = a; setVolume(D.volume + d / (1.5 * PI)); return }
+  if (abs(e.clientX - grab.x) + abs(e.clientY - grab.y) > 9) grab.moved = true;
+  if (!grab.o?.down && grab.moved) { look.tx = clamp((e.clientX - grab.x) / innerWidth * 1.1, -.42, .42); wake() } });
+const drop = tap => e => { if (!grab) return; const g = grab; grab = null; g.o?.up?.(); if (tap) { Sound.resume(); if (g.o?.tap && !g.moved) g.o.tap() } look.tx = 0; wake() };
+addEventListener('pointerup', drop(true)); addEventListener('pointercancel', drop(false)); addEventListener('blur', drop(false));
+canvas.addEventListener('wheel', e => { if (pick(e)?.knob) { e.preventDefault(); Sound.init(); setVolume(D.volume - e.deltaY / 1500) } }, { passive: false });
+addEventListener('scroll', () => wake(), { passive: true });
+// keyboard and screen reader controls
+const btn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { fn(); Sound.resume() }; $('sr').appendChild(b) };
+for (const [id, n] of [['play', 'Play'], ['pause', 'Pause'], ['stop', 'Stop'], ['rew', 'Rewind'], ['ff', 'Fast forward'], ['eject', 'Eject']]) btn(n, () => { press(id); setTimeout(lift, 140) });
+['Night Drive', 'Sunny Side', 'Rainy Day', 'Load your own songs'].forEach((n, i) => btn(n, () => pickTape(i)));
+['clean', 'stadium', 'radio'].forEach(m => btn(m[0].toUpperCase() + m.slice(1) + ' sound', () => setMode(m)));
+btn('Volume down', () => { Sound.init(); setVolume(D.volume - .1) }); btn('Volume up', () => { Sound.init(); setVolume(D.volume + .1) }); btn('Power', () => setPower(!D.power)); btn('Reset counter', () => { doReset(); setTimeout(() => D.reset.held = false, 140) });
+
+// ---------- every frame ----------
+const step = dt => {
+  T += dt; const due = timers.filter(t => t[0] <= T); timers = timers.filter(t => t[0] > T); due.forEach(t => t[1]());
+  // door: slow oil-damped swing out, quick spring-loaded close
+  if (D.doorOpen) { D.doorV += (30 * (.4 - D.doorA) - 9.5 * D.doorV) * dt; D.doorA += D.doorV * dt } else if (D.doorA > 0 || D.doorV > 0) { D.doorV -= 34 * dt; D.doorA += D.doorV * dt; if (D.doorA < 0) { D.doorA = 0; D.doorV = D.doorV < -1.3 ? -D.doorV * .16 : 0 } }
+  if (abs(D.doorV) > .001) { wake(.4); shadowDirty = true } door.rotation.x = D.doorA;
+  transport(dt);
+  keys.forEach(k => { k.x = k.a; const o = k.o || (k.o = { x: 0, v: 0 }), down = k.held || k.latched; k.p.rotation.x = -.235 * spring(o, k.held ? 1 : k.latched ? .76 : 0, down ? 62 : 48, down ? .62 : .36, dt) });
+  const eng = D.run === 'play', near = key('play').latched && key('pause').latched && tapeIn() && !D.doorOpen;
+  bridge.position.y = 3.52 + .5 * spring(D.bridge, eng ? 1 : near ? .55 : 0, 30, .75, dt);
+  const pz = spring(D.pinch, eng ? 1 : near ? .4 : 0, 34, .6, dt); pinch.forEach(p => p.arm.rotation.z = p.s * (.2 - .82 * pz));
+  tapes.forEach(t => placeTape(t, dt));
+  // counter drums carry over like geared wheels
+  if (D.resetting) { const c = ((D.count % 1000) + 1000) % 1000; D.rs = (D.rs || 0) + dt; D.count = c > 500 ? mix(c, 1000, 1 - exp(-dt * 13)) : mix(c, 0, 1 - exp(-dt * 13)); wake(.4); if (min(D.count, 1000 - D.count) < .02) { D.count = 0; D.resetting = false } }
+  const c = ((D.count % 1000) + 1000) % 1000; let carry = c % 1; for (let i = 2; i >= 0; i--) { const pl = Math.pow(10, 2 - i), d = floor(c / pl) % 10, f = i === 2 ? ease(clamp((c % 1 - .55) / .45)) : clamp(carry); drums[i].rotation.x = (d + f) * TAU / 10; carry = d === 9 ? f : 0 }
+  resetCap.position.z = -.09 * spring(D.reset, D.reset.held ? 1 : 0, 55, .5, dt);
+  bat.rotation.x = -.42 * spring(D.bat, D.power ? 1 : -1, 58, .42, dt);
+  D.knob += (D.volume - D.knob) * (1 - exp(-dt * 22)); if (abs(D.volume - D.knob) > .001) wake(.3); knobTurn.rotation.z = (135 - D.knob * 270) * PI / 180;
+  signals(dt);
+  look.x += (look.tx - look.x) * (1 - exp(-dt * 6)); const sy = document.documentElement.scrollHeight - innerHeight, ty = sy > 4 ? (scrollY / sy - .5) * .07 : 0; look.y += (ty - look.y) * (1 - exp(-dt * 8));
+  if (abs(look.tx - look.x) + abs(ty - look.y) > .0006) { wake(.3); shadowDirty = true } rig.rotation.set(look.y, look.x, 0);
+};
+// Sharpness: full screen resolution. A slow phone gets a slightly lower one only while things move, never below a clearly sharp floor.
+const FULL_RES = () => min(devicePixelRatio || 1, 3), LOW_RES = () => min(FULL_RES(), max(2, FULL_RES() * .7));
+let dpr = FULL_RES(), tier = 0;
+const size = () => { const w = document.documentElement.clientWidth, h = Math.round(max(innerHeight, w < 700 ? w * 2.05 : 760)); canvas.style.height = h + 'px'; renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); camera.aspect = w / h; const t = Math.tan(12 * PI / 180); camera.position.set(0, 0, max(11.3 / t, 5.45 / (t * camera.aspect)) + .3); camera.updateProjectionMatrix(); shadowDirty = true; wake() };
+addEventListener('resize', () => { dpr = tier ? LOW_RES() : FULL_RES(); size() }); size(); renderer.shadowMap.autoUpdate = false;
+const draw = () => { if (shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false } renderer.render(scene, camera) };
+Sound.setVolume(D.volume);
+const setRes = v => { if (abs(v - dpr) > .01) { dpr = v; const a = awake; size(); awake = a } };
+let last = 0, slow = 0, frames = 0, odd = false, asleep = false;
+const loop = now => {
+  requestAnimationFrame(loop);
+  if (tier > 1 && (odd = !odd)) return; // very slow phones: half the frames, same sharpness
+  const raw = (now - last) / 1000; last = now;
+  if (T > awake && !Sound.pos()) { if (!asleep) { asleep = true; setRes(FULL_RES()); draw() } return }
+  if (asleep) { asleep = false; slow = frames = 0; if (tier) setRes(LOW_RES()) }
+  const span = clamp(raw, .001, .3), n = Math.ceil(span / .034); for (let i = 0; i < n; i++) step(span / n); draw(); // slow phones drop frames, never slow the machine
+  if (T > 4 && raw < .2 && tier < 2) { slow += raw; if (++frames === 60) { if (slow / 60 > .034) { tier++; setRes(LOW_RES()) } slow = frames = 0 } }
+};
+step(.001); draw(); $('msg').remove();
+wait(.7).then(() => { D.power = true; wake(3) });
+window.deck = { D, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, get state() { return { T, awake, asleep } } };
+if (!window.manualClock) requestAnimationFrame(t => { last = t; loop(t) });
