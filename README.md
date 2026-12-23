@@ -14,7 +14,7 @@ A realistic 3D cassette recorder and radio that runs in the browser and installs
 - **Recording:** REC records your microphone onto a blank tape you can name, keep and export.
 - **Your albums:** add songs or a whole folder once and they stay in the app, never uploaded. Each subfolder becomes its own tape. They play without gaps. While playing, F.FWD and REWIND jump between songs.
 - **Mixtapes and covers:** build a tape from any of your albums. Artwork inside MP3s becomes the cassette label. Shuffle and repeat work on both.
-- **Line in (laptop and PC):** share another browser tab's sound and play it through the deck.
+- **Line in (Chrome, Edge and similar on a laptop or PC):** share another browser tab's sound and play it through the deck.
 - **FM radio:** live internet stations on a tuning dial, with static in between.
 - **Sound:** clean, stadium and old radio acoustics, bass, treble and volume.
 - **Wear:** tapes wobble and hiss more as they age. Once in a while the deck chews one, and you wind it back with a pencil.

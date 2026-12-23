@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const $ = id => document.getElementById(id), { PI, sin, cos, exp, min, max, abs, floor, sqrt } = Math, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => min(b, max(a, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
-const LINE = !!navigator.mediaDevices?.getDisplayMedia && matchMedia('(pointer: fine)').matches; // laptops and PCs only
+const LINE = !!navigator.mediaDevices?.getDisplayMedia && !!navigator.mediaDevices.getSupportedConstraints?.().suppressLocalAudioPlayback && matchMedia('(pointer: fine)').matches; // Chrome-based browsers on laptops and PCs; Firefox and Safari cannot share a tab's sound
 const SRC = LINE ? [['tape', 'TAPE', -1.72, .55], ['fm', 'FM', -.98, .55], ['line', 'LINE', -.24, .55]] : [['tape', 'TAPE', -1.5, .92], ['fm', 'FM', -.44, .92]];
 const UTIL = [['shuffle', 'SHUFFLE', -.96, .45], ['repeat', 'REPEAT', 0, .45], ['eco', 'ECO', .96, .45], ['night', 'NIGHT', -.96, -.32], ['sleep', 'SLEEP', 0, -.32], ['setup', 'SETUP', .96, -.32]];
 const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(4242);
@@ -80,7 +80,7 @@ const well = (w, h, d, x, y, z = -.02, r) => { const o = mesh(new THREE.BoxGeome
 const screwG = cyl(.1, .07, 24), slotG = new THREE.BoxGeometry(.15, .028, .02);
 const screw = (p, x, y, z, s = 1, a = rnd() * PI, phillips = true) => { const g = group(p, x, y, z); g.scale.setScalar(s); g.rotation.z = a; mesh(screwG, M.steel, g, 0, 0, 0, false); mesh(slotG, M.matte, g, 0, 0, .03, false, false); if (phillips) mesh(slotG, M.matte, g, 0, 0, .03, false, false).rotation.z = PI / 2; return g };
 const glowTex = tex(128, 128, g => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.25, 'rgba(255,255,255,.35)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128) });
-const glow = (p, x, y, z, s, c) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ map: glowTex, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, toneMapped: false })); o.position.set(x, y, z); p.add(o); return o };
+const glows = [], glow = (p, x, y, z, s, c) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ map: glowTex, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0, toneMapped: false })); o.position.set(x, y, z); p.add(o); glows.push(o); return o };
 
 const BAY = [0, 6.18, 8.9, 6.24];
 const VUX = 3.07, VUY = 1.83, VUW = 3.06, VUH = 1.96, RACK = [-4.98, -5.71, -6.44, -7.17], SPY = -9.18, SPX = 2.95;
@@ -106,7 +106,7 @@ const pcbM = std({ map: pcb, roughness: .45, metalness: .15 });
 const cabinet = new THREE.Group(); rig.add(cabinet);
 const shadeTex = tex(256, 256, (g, w, h) => { g.filter = 'blur(12px)'; g.fillStyle = 'rgba(0,0,0,.85)'; g.fillRect(26, 26, w - 52, h - 52) });
 const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: shadeTex, transparent: true, depthWrite: false })); shade.position.set(.9, -1, -6.4); scene.add(shade);
-const printM = std({ transparent: true, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false });
+const printM = std({ transparent: true, alphaTest: .02, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false });
 const glowM = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }); // the same lettering, lit, for night mode
 const guts = [], gearM = [M.brass, std({ color: '#efe6cf', roughness: .45 }), std({ color: '#d9912c', roughness: .4 }), std({ color: '#c8432c', roughness: .45 })];
 const gearG = (r, n) => { const s = new THREE.Shape(); for (let i = 0; i < n; i++) { const q = i / n * TAU, d = TAU / n; for (const [f, k] of [[0, r - .05], [.14, r + .045], [.4, r + .045], [.54, r - .05]]) s[i || f ? 'lineTo' : 'moveTo'](cos(q + f * d) * k, sin(q + f * d) * k) } s.closePath(); s.holes.push(disc(.05)); if (r > .33) for (let i = 0; i < 5; i++) { const q = i * TAU / 5; s.holes.push(disc(r * .19, cos(q) * r * .56, sin(q) * r * .56)) } return ext(s, .14, .015) };
@@ -120,7 +120,8 @@ const buildCabinet = L => {
   face.holes.push(H('bay', BAY[2], BAY[3], .22, BAY[0], BAY[1]), H('vuL', VUW, VUH, .16, -VUX, VUY), H('vuR', VUW, VUH, .16, VUX, VUY), H('vfd', 2.66, VUH, .16, 0, VUY),
     H('keys', 8.9, 2.72, .16, 0, -3.02), H('ctrl', 1.12, .5, .07, -3.72, .06), disc(sr, L.spkL[0], L.spkL[1]), disc(sr, L.spkR[0], L.spkR[1]), ...RACK.map(y => H('rack', 7.86, .64, .08, 0, y)), ...[-3.72, -2.17, -.62].map(x => H('ctrl', 1.36, .5, .07, x, -.84)), ...SRC.map(([, , x, w]) => H('ctrl', w, .42, .06, x, .06)),
     H('tune', 7.5, .86, .1, -.64, 0), H('tune', 1.06, .6, .08, 3.86, 0), ...UTIL.map(([, , x, y]) => H('util', .78, .34, .06, x, y)), ...[0, 1, 2, 3, 4].map(i => H('tune', 1.5, .4, .07, (i - 2) * 1.72, -.78)));
-  const plate = mesh(ext(face, .34, .045, 3, 24), SK.panel, cabinet, 0, 0, 0, !SK.clear);
+  const plate = mesh(ext(face, .34, .045, 3, 24), SK.panel, cabinet, 0, 0, 0, !SK.clear); if (!SK.clear) plate.renderOrder = -1; // front first, so nothing hidden behind it is ever shaded
+
   if (SK.clear) { mesh(plate.geometry, M.glass, cabinet, 0, 0, .001, false, false); mesh(new THREE.PlaneGeometry(PW - .1, PH - .1), pcbM, cabinet, 0, 0, -1.72, false); // circuit board and parts behind the clear front
     pcb.wrapS = pcb.wrapT = THREE.RepeatWrapping; pcb.repeat.set(PW / 10, PH / 20); gearTrains(L) }
   for (const s of [-1, 1]) { const m = mesh(new RoundedBoxGeometry(.5, PH + .34, 5.6, 5, .13), SK.side, cabinet, s * (PW / 2 + .25), 0, -2.44); if (s > 0) m.rotation.z = PI }
@@ -329,7 +330,7 @@ const vus = [-1, 1].map(s => { P = s < 0 ? SEC.vuL : SEC.vuR;
 
 // ---------- fluorescent spectrum display ----------
 const VF = { w: 480, h: 354, bars: new Float32Array(12), peak: new Float32Array(12), hold: new Float32Array(12), on: 0 };
-P = SEC.vfd; VF.t = tex(VF.w, VF.h, () => { }); well(2.7, VUH + .04, .5, 0, VUY, -.05);
+P = SEC.vfd; { const q = document.createElement('canvas'); q.width = 60; q.height = 44; VF.soft = q.getContext('2d'); VF.soft.imageSmoothingQuality = 'high' } VF.t = tex(VF.w, VF.h, () => { }); well(2.7, VUH + .04, .5, 0, VUY, -.05);
 mesh(new THREE.PlaneGeometry(2.66, VUH), new THREE.MeshBasicMaterial({ map: VF.t, toneMapped: false }), P, 0, VUY, -.3, false, false);
 { const bz = rr(2.66, VUH, .16); bz.holes.push(hole(2.46, VUH - .2, .1, 0, 0)); mesh(ext(bz, .26, .04), M.gloss, P, 0, VUY, -.03); mesh(ext(rr(2.5, VUH - .16, .1), .04, .01), M.glass, P, 0, VUY, -.08, false, false) }
 const vfdGlow = glow(P, 0, VUY, .12, 4.4, '#4affd0');
@@ -340,7 +341,7 @@ const drawVFD = (icon, time, foot) => {
   for (let b = 0; b < 12; b++) { const lit = VF.bars[b] * N, pk = min(N - 1, floor(VF.peak[b] * N)); for (let i = 0; i < N; i++) { const a = on * (i === pk && VF.peak[b] > .04 ? 1 : clamp(lit - i)); const [r, G, B] = C(i); g.fillStyle = `rgba(${r},${G},${B},${.055 + a * .945})`; g.fillRect(X0 + b * GAP, Y0 - i * (SH + 4), BW, SH) } }
   g.fillStyle = `rgba(96,255,214,${.06 + on * .9})`; g.font = COND.replace('%', 30); g.textAlign = 'center'; g.textBaseline = 'middle';if (foot && on > .3) { g.font = COND.replace('%', 36); fit(g, foot, w / 2, h - 38, 36, w - 70, 'Barlow, "Arial Narrow", sans-serif') } else ['60', '250', '1k', '4k', '12k'].forEach((s, i) => g.fillText(s, X0 + BW / 2 + i * 2.75 * GAP, h - 40));
   if (on > .02) { g.globalAlpha = on; g.textAlign = 'right'; g.font = COND.replace('%', 40); g.fillText(time, w - 38, 42); g.textAlign = 'left'; g.fillText(icon, 40, 42); g.globalAlpha = 1;
-    g.globalCompositeOperation = 'lighter'; g.globalAlpha = .4 * on; g.filter = 'blur(6px)'; g.drawImage(g.canvas, 0, 0); g.filter = 'none'; g.globalAlpha = 1 }
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = .4 * on; const s = VF.soft; s.globalCompositeOperation = 'copy'; s.drawImage(g.canvas, 0, 0, 60, 44); g.drawImage(s.canvas, 0, 0, w, h); g.globalAlpha = 1 }
   VF.t.needsUpdate = true;
 };
 
@@ -462,14 +463,14 @@ const layoutFor = aspect => {
   const ry = pos.rack[1], gears = [-1, 1].map(s => [0, 1, 2, 3, 4].map(i => [s * 4.32, ry - 4.96 - i * .56, .28, (i + (s > 0 ? 1 : 0)) % 4])); gears.push([[1.22, pos.head[1] + 9.98, .27, 0]]);
   return { key: 'tall' + PH, gears, wide: false, PW: 9.46, PH, spk, spkL: [-SPX, sy], spkR: [SPX, sy], fov: 24, viewW, viewH: PH + .5, midY: 0, pos };
 };
-let LAY = null;
+let LAY = null, lightLoad = true; // false once the graphics chip proves slow
 const applySkin = id => { SK = SKINS[id] || SKINS.walnut; badgeM.forEach((m, i) => m.color.set(SK.badge[i])); keys.forEach(k => { k.m.color.set(SK.key); k.m.metalness = SK.keyMetal }); LAY = null };
 const applyLayout = aspect => {
   const L = layoutFor(aspect); if (LAY?.key === L.key) return false; LAY = L;
   for (const k in L.pos) SEC[k].position.set(L.pos[k][0], L.pos[k][1], 0);
   for (const [k, p] of [['spkL', L.spkL], ['spkR', L.spkR]]) { SEC[k].position.set(p[0], p[1], 0); SEC[k].scale.set(L.spk, L.spk, mix(1, L.spk, .45)) }
   buildCabinet(L);
-  const s = sun.shadow, q = s.camera, size = L.wide && innerWidth > 1000 ? 4096 : 2048; q.left = -(q.right = L.wide ? 16 : 7); q.bottom = -(q.top = L.wide ? 10 : 14); q.updateProjectionMatrix(); s.mapSize.set(size, L.wide ? size / 2 : size); s.map?.dispose(); s.map = null;
+  const s = sun.shadow, q = s.camera, size = L.wide && innerWidth * devicePixelRatio > 1500 && lightLoad ? 4096 : 2048; q.left = -(q.right = L.wide ? 16 : 7); q.bottom = -(q.top = L.wide ? 10 : 14); q.updateProjectionMatrix(); s.mapSize.set(size, L.wide ? size / 2 : size); s.map?.dispose(); s.map = null;
   return true;
 };
 // ---------- the machine ----------
@@ -505,14 +506,14 @@ const release = (...ids) => { let any = false; for (const id of ids) { const k =
 const autoStop = () => { if (release('rec', 'play', 'rew', 'ff')) { Sound.fx('release'); say('Stopped') } };
 const setSource = s => { if (D.src === s) return; if (D.src === 'line') Sound.lineClose(); if (D.src === 'fm') Sound.fmPower(false); D.src = s; Sound.init(); Sound.fx('button'); if (s !== 'tape') release('rec', 'play', 'rew', 'ff', 'pause'); wake(3); say({ fm: 'FM radio', line: 'Line in', tape: 'Tape' }[s]) };
 const openLine = async () => { // pressing it again picks another tab
-  Sound.init(); if (!D.power) { Sound.fx('deny'); return } Sound.fx('button'); flash('LINE IN', 'PICK A TAB, TICK SHARE AUDIO', 60); let ok;
-  try { ok = await Sound.lineOpen(() => { if (D.src === 'line') { setSource('tape'); flash('UNPLUGGED', 'THE TAB STOPPED SHARING') } }) } catch { D.msg = null; wake(); return }
+  Sound.init(); if (!D.power || D.asking) { Sound.fx('deny'); return } D.asking = true; Sound.fx('button'); flash('LINE IN', 'PICK A TAB, TICK SHARE AUDIO', 60); let ok;
+  try { ok = await Sound.lineOpen(() => { if (D.src === 'line') { setSource('tape'); flash('UNPLUGGED', 'THE TAB STOPPED SHARING') } }) } catch { D.msg = null; wake(); return } finally { D.asking = false } // one picker at a time
   D.msg = null; if (!ok) { flash('NO SOUND', 'TICK "ALSO SHARE TAB AUDIO"', 7); return } if (!D.power) { Sound.lineClose(); return } D.heard = T; setSource('line'); wake(3) };
 
 const press = id => {
   Sound.init(); Sound.onWake(); navigator.vibrate?.(12); wake(2); setTimeout(media, 400);
   const k = key(id); k.held = true;
-  if (id === 'eject' || id === 'stop') D.seek = null;
+  if (id === 'eject' || id === 'stop') { D.seek = null; D.recOff = true }
   if (id === 'eject') { Sound.fx('eject'); release('rec', 'play', 'rew', 'ff', 'pause'); toggleDoor(); return }
   if (id === 'stop') { if (release('rec', 'play', 'rew', 'ff', 'pause')) Sound.fx('stop'); else Sound.fx('pause'); say('Stopped'); return }
   if (id === 'pause') { k.latched = !k.latched; Sound.fx(k.latched ? 'pause' : 'release'); say(k.latched ? 'Paused' : 'Pause off'); return }
@@ -666,11 +667,11 @@ folderPick.onchange = () => { if (!folderPick.files.length) return; Sound.init()
 
 const startRec = async () => {
   if (!D.power) { Sound.fx('deny'); return }
-  if (D.rec || D.asking) return; Sound.fx('rec'); let stream; D.asking = true; flash('MIC', 'ALLOW THE MICROPHONE', 30);
+  if (D.rec || D.asking) return; Sound.fx('rec'); let stream; D.asking = true; D.recOff = false; flash('MIC', 'ALLOW THE MICROPHONE', 30);
   try { stream = await Sound.recOpen() } catch { D.asking = false; Sound.fx('release'); flash('NO MIC', 'MICROPHONE IS BLOCKED HERE', 6); return }
   D.msg = null; setSource('tape'); release('play', 'rew', 'ff', 'pause'); await free();
   if (D.cur !== 3 || own.kind !== 'blank' || D.doorOpen) await load3(blank); await free();
-  D.asking = false; if (!D.power) { stream.getTracks().forEach(t => t.stop()); return }
+  D.asking = false; if (!D.power || D.recOff) { stream.getTracks().forEach(t => t.stop()); return }
   D.rec = { stream, on: false }; Sound.fx('play'); key('rec').latched = key('play').latched = true; say('Recording');
 };
 const finishRec = async () => {
@@ -860,7 +861,7 @@ const runLamps = dt => {
           if ((l.hold -= dt) <= 0) { const on = l.lit < .5 && Math.random() < .55 + u * .4; if (on && !l.last) Sound.fx('strike', .25 + u * .5); l.last = on; l.lit = on ? .55 + Math.random() * .45 : Math.random() * .12 * (1 + u * 3); l.hold = on ? .09 + Math.random() * (.1 + u * .5) : .07 + Math.random() * .26 * (1.15 - u) }
           goal = l.lit * (.28 + .72 * u * u) }
       }
-      wake(u < 1.3 ? .5 : 0);
+      if (u < 1.3) wake(.5);
     } else { l.lit = 0; l.hold = 0; l.last = false }
     const tau = !D.power ? (k === 'led' ? .04 : .3) : goal > l.v ? .045 : .075; // filaments heat fast and fade slowly
     l.v += (goal - l.v) * (1 - exp(-dt / tau)); if (abs(goal - l.v) < .003) l.v = goal; else wake(.4) }
@@ -981,7 +982,7 @@ const step = dt => {
   D.knob += (D.volume - D.knob) * (1 - exp(-dt * 22)); if (abs(D.volume - D.knob) > .001) wake(.3); knobTurn.rotation.z = (135 - D.knob * 270) * PI / 180; for (const k in TONE) { const o = TONE[k]; o.x += (MEM[k] - o.x) * (1 - exp(-dt * 22)); if (abs(MEM[k] - o.x) > .001) wake(.3); o.turn.rotation.z = (135 - o.x * 270) * PI / 180 }
   signals(dt);
   look.x += (look.tx - look.x) * (1 - exp(-dt * 6)); const ty = look.ty; look.y += (ty - look.y) * (1 - exp(-dt * 8));
-  if (abs(look.tx - look.x) + abs(ty - look.y) > .0006) { wake(.3); shadowDirty = true } rig.rotation.set(look.y, look.x, 0);
+  if (abs(look.tx - look.x) + abs(ty - look.y) > .0006) { wake(.3) } rig.rotation.set(look.y, look.x, 0);
 };
 // Sharpness: full screen resolution. A slow phone gets a slightly lower one only while things move, never below a clearly sharp floor.
 const FULL_RES = () => min(devicePixelRatio || 1, ecoOn() ? 2 : 3), LOW_RES = () => min(FULL_RES(), max(2, FULL_RES() * .7));
@@ -992,7 +993,13 @@ const size = () => {
   camera.position.set(0, L.midY, max(L.viewH / 2 / t, L.viewW / 2 / (t * camera.aspect)) + .3); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); shadowDirty = true; wake();
 };
 applySkin(MEM.skin); document.body.dataset.skin = MEM.skin; new ResizeObserver(() => { dpr = asleep || !tier ? FULL_RES() : LOW_RES(); size(); step(.001); draw() }).observe(canvas); size(); renderer.shadowMap.autoUpdate = false;
-let shadeN = 0; const draw = () => { if (shadowDirty && !(ecoOn() && !D.busy && ++shadeN % 3)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false } renderer.render(scene, camera) };
+// plainer surfaces for weak graphics chips and the battery saver: same look, without the costliest effects
+const rich = [M.panel, woodM, oak, packM, ...Object.values(SKINS).flatMap(s => [s.panel, s.side])].filter((m, i, l) => l.indexOf(m) === i).map(m => [m, m.anisotropy, m.clearcoat, m.bumpMap]); let plain = false;
+const setPlain = on => { if (on === plain) return; plain = on; for (const [m, a, c, q] of rich) { if (a !== undefined) m.anisotropy = on ? 0 : a; if (c !== undefined) m.clearcoat = on ? 0 : c; m.bumpMap = on ? null : q; m.needsUpdate = true } wake() };
+let shadeN = 0, shadeNew = false, shadeAt = null; const shadeInv = new THREE.Matrix4(); // the shadow map stays valid while the whole machine tilts
+const draw = () => { if (shadowDirty && !(ecoOn() && !D.busy && ++shadeN % 3)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; shadeNew = true } else if (shadeAt) { rig.updateMatrixWorld(); sun.shadow.matrix.copy(shadeAt).multiply(shadeInv.copy(rig.matrixWorld).invert()) }
+  for (const g of glows) g.visible = g.material.opacity > .004; glowM.visible = glowM.opacity > .004; windowLight.visible = windowLight.opacity > .004;
+  renderer.render(scene, camera); if (shadeNew) { shadeNew = false; shadeAt = (shadeAt || new THREE.Matrix4()).multiplyMatrices(sun.shadow.matrix, rig.matrixWorld) } };
 Sound.setVolume(D.volume); Sound.setMode(MEM.mode); for (const k in TONE) { TONE[k].x = MEM[k]; Sound.setTone(k, MEM[k] * 2 - 1) } document.body.classList.toggle('night', D.night);
 const setRes = v => { if (abs(v - dpr) > .01) { dpr = v; const a = awake; size(); awake = a } };
 let last = 0, slow = 0, frames = 0, odd = false;
@@ -1004,10 +1011,13 @@ const loop = now => {
   if (T > awake && !Sound.pos()) { if (!asleep) { asleep = true; setRes(FULL_RES()); draw() } return }
   if (asleep) { asleep = false; slow = frames = 0; if (tier) setRes(LOW_RES()) }
   const span = clamp(raw, .001, .3), n = Math.ceil(span / .034); for (let i = 0; i < n; i++) step(span / n); draw(); // slow phones drop frames, never slow the machine
-  if (T > 4 && raw < .2 && tier < 2) { slow += ecoOn() ? 0 : raw; if (++frames === 60) { if (slow / 60 > .034) { tier++; setRes(LOW_RES()) } slow = frames = 0 } }
+  setPlain(tier > 0 || ecoOn());
+  // too slow? step down quickly rather than dragging the whole computer along
+  if (T > 1.5 && raw < 1 && tier < 2 && !ecoOn()) { slow += raw; frames++; const avg = slow / frames; if (frames >= 10 && avg > .08 || frames === 45) { if (avg > .034) { tier = avg > .08 ? 2 : tier + 1; lightLoad = false; sun.shadow.mapSize.setScalar(1024).setX(LAY.wide ? 2048 : 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; shadowDirty = true; setRes(LOW_RES()) } slow = frames = 0 } }
 };
 if (document.fonts) dots(); await Promise.race([restore(), new Promise(q => setTimeout(q, 2500))]); step(.001); draw(); $('msg').remove(); Sound.onReady = true;
 canvas.addEventListener('webglcontextlost', e => e.preventDefault()); canvas.addEventListener('webglcontextrestored', () => { saveSpot(); location.reload() }); // the phone sometimes takes the graphics chip back: come back where you were
-let beat = 0; setInterval(() => { checkSleep(); media(); if (++beat % 5 === 0 && D.run) saveSpot(); if (document.hidden && Sound.ac) for (let i = 0; i < 20; i++) step(.05) }, 1000); // keeps the timer and tape honest with the screen off
-window.deck = { importFolder, setShuffle, setRepeat, setSkin, setEco, preset, keepPreset, hop, remote, media, quiet, exportAll, importAll, showSetup, mixSheet, saveSpot, tracks: () => own.list, importSongs, playAlbum, openLine,  D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
+let beat = 0; setInterval(() => { checkSleep(); media(); if (asleep && D.power && !document.hidden) wake(.02); // resting: one look a second is plenty
+  if (++beat % 5 === 0 && D.run) saveSpot(); if (document.hidden && Sound.ac) for (let i = 0; i < 20; i++) step(.05) }, 1000); // keeps the timer and tape honest with the screen off
+window.deck = { setPlain, scene, importFolder, setShuffle, setRepeat, setSkin, setEco, preset, keepPreset, hop, remote, media, quiet, exportAll, importAll, showSetup, mixSheet, saveSpot, tracks: () => own.list, importSongs, playAlbum, openLine,  D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
 if (!window.manualClock) requestAnimationFrame(t => { last = t; loop(t) });
