@@ -58,7 +58,8 @@ const Sound = (() => {
     for (const [f, d] of [[.55, .0014], [7.3, .0005]]) { const w = ac.createOscillator(); w.frequency.value = f; w.start(); chain(w, G(d), wowGain) }
   };
   S.bus = () => music;
-  S.resume = () => { if (ac && ac.state !== 'running') ac.resume() };
+  S.onWake = () => { if (ac) ac.onstatechange = () => { if (ac.state === 'suspended' || ac.state === 'interrupted') setTimeout(S.resume, 300) } };
+  S.resume = () => { if (ac && ac.state !== 'running') ac.resume().catch(() => { }) };
   S.setVolume = v => { S.volume = v; if (ac) master.gain.setTargetAtTime(v * v * 1.25, ac.currentTime, .02) };
   S.setMode = m => { S.mode = m; if (ac) for (const k in buses) buses[k].gain.setTargetAtTime(k === m ? 1 : 0, ac.currentTime, .03) };
   S.setMotor = (on, playing) => {
@@ -121,6 +122,7 @@ const Sound = (() => {
   S.start = (buf, pos, onend, seam) => { S.halt(); if (buf.url) cur = mkEl(buf, pos, onend, !seam); else { cur = mk(buf, pos, ac.currentTime + .01, !seam); arm(cur, onend) } };
   // line the next song up to begin on the exact sample where this one ends
   S.queue = buf => { if (!cur || cur.el || buf.url || cur.next) return; const end = cur.t + cur.dur - cur.pos + (cur.ramp ? .7 * RAMP : 0); if (end > ac.currentTime + .03) cur.next = mk(buf, 0, end, false) };
+  S.unqueue = () => { if (cur?.next) { cur.next.src.stop(); cur.next = null } };
   S.pos = () => { if (!cur) return null; if (cur.el) return Math.max(cur.el.currentTime, cur.el.readyState ? 0 : cur.pos); const s = Math.max(0, ac.currentTime - cur.t); return Math.min(cur.dur, cur.pos + s - (cur.ramp ? .7 * RAMP * (1 - Math.exp(-s / RAMP)) : 0)) };
   S.halt = (coast = 0) => {
     if (!cur) return null;

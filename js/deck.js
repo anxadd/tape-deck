@@ -5,7 +5,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const $ = id => document.getElementById(id), { PI, sin, cos, exp, min, max, abs, floor, sqrt } = Math, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => min(b, max(a, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
 const LINE = !!navigator.mediaDevices?.getDisplayMedia && matchMedia('(pointer: fine)').matches; // laptops and PCs only
-const SRC = LINE ? [['tape', 'TAPE', -1.68, .64], ['fm', 'FM', -.97, .64], ['line', 'LINE', -.26, .64]] : [['tape', 'TAPE', -1.5, .92], ['fm', 'FM', -.44, .92]];
+const SRC = LINE ? [['tape', 'TAPE', -1.72, .55], ['fm', 'FM', -.98, .55], ['line', 'LINE', -.24, .55]] : [['tape', 'TAPE', -1.5, .92], ['fm', 'FM', -.44, .92]];
+const UTIL = [['shuffle', 'SHUFFLE', -.96, .45], ['repeat', 'REPEAT', 0, .45], ['eco', 'ECO', .96, .45], ['night', 'NIGHT', -.96, -.32], ['sleep', 'SLEEP', 0, -.32], ['setup', 'SETUP', .96, -.32]];
 const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(4242);
 await Promise.race([Promise.allSettled(['16px Michroma', '16px Marker', '600 16px Barlow'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 4000))]);
 
@@ -91,21 +92,39 @@ const MICH = 'Michroma, "Arial", sans-serif', HAND = 'Marker, "Comic Sans MS", c
     for (let i = 0; i < 1800; i++) { g.fillStyle = `rgba(25,10,4,${.15 + rnd() * .3})`; g.fillRect(rnd() * w, rnd() * h, 1.2, 6 + rnd() * 26) }
   });
   const woodM = phy({ map: wood, roughness: .5, bumpMap: wood, bumpScale: .6, clearcoat: .55, clearcoatRoughness: .22 });
+// ---------- finishes ----------
+const oak = woodM.clone(); oak.color.set('#ffd9a0'); oak.color.multiplyScalar(2.1);
+const SKINS = {
+  walnut: { name: 'Silver and walnut', panel: M.panel, side: woodM, ink: '#1d1a17', red: '#b52b12', badge: ['#4a463f', '#26221e'], key: '#dcd8cf', keyMetal: .92, chip: 'linear-gradient(90deg,#5a2c13 22%,#cfcbc1 22%)' },
+  black: { name: 'Eighties black', panel: phy({ color: '#303136', metalness: .55, roughness: .5, roughnessMap: brushedR, bumpMap: brushedR, bumpScale: .3 }), side: std({ color: '#1f1f22', roughness: .55 }), ink: '#e6dfd0', red: '#ff6a48', badge: ['#8d8880', '#efeae0'], key: '#dcd8cf', keyMetal: .92, chip: 'linear-gradient(90deg,#0e0d0c 22%,#33302d 22%)' },
+  cream: { name: 'Sixties cream', panel: phy({ color: '#eadfc4', metalness: 0, roughness: .42, clearcoat: .7, clearcoatRoughness: .2 }), side: oak, ink: '#3a2c1e', red: '#b52b12', badge: ['#a8793a', '#7a5220'], key: '#f2e6cb', keyMetal: .25, chip: 'linear-gradient(90deg,#b07a42 22%,#eadfc4 22%)' },
+  clear: { name: 'See-through', panel: phy({ color: '#0e1518', metalness: 0, roughness: .06, transparent: true, opacity: .52, depthWrite: false, clearcoat: 1, clearcoatRoughness: .04 }), side: phy({ color: '#2a3a40', metalness: 0, roughness: .08, transparent: true, opacity: .72, clearcoat: 1, clearcoatRoughness: .05 }), ink: '#f2f7f5', red: '#ff8a68', badge: ['#c7d2d2', '#ffffff'], key: '#e9eeec', keyMetal: .35, clear: true, chip: 'linear-gradient(90deg,#3a4d54 22%,#1b3a33 22%)' } };
+let SK = SKINS.walnut;
+const pcb = tex(1024, 2048, (g, w, h) => { g.fillStyle = '#0f2c26'; g.fillRect(0, 0, w, h); g.lineCap = 'round';
+  for (let i = 0; i < 210; i++) { g.strokeStyle = rnd() < .7 ? 'rgba(70,140,112,.34)' : 'rgba(196,158,84,.3)'; g.lineWidth = 2 + rnd() * 3.5; let x = floor(rnd() * 32) * 32, y = floor(rnd() * 64) * 32; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 4; k++) { const L = 32 * floor(1 + rnd() * 6), q = floor(rnd() * 4); if (q === 0) x += L; else if (q === 1) y += L; else if (q === 2) { x += L / 2; y += L / 2 } else { x -= L / 2; y += L / 2 } g.lineTo(x, y) } g.stroke(); g.fillStyle = 'rgba(217,181,102,.6)'; g.beginPath(); g.arc(x, y, 6, 0, TAU); g.fill(); g.fillStyle = '#0a1f1a'; g.beginPath(); g.arc(x, y, 2.6, 0, TAU); g.fill() } });
+const pcbM = std({ map: pcb, roughness: .45, metalness: .15 });
 const cabinet = new THREE.Group(); rig.add(cabinet);
 const shadeTex = tex(256, 256, (g, w, h) => { g.filter = 'blur(12px)'; g.fillStyle = 'rgba(0,0,0,.85)'; g.fillRect(26, 26, w - 52, h - 52) });
 const shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: shadeTex, transparent: true, depthWrite: false })); shade.position.set(.9, -1, -6.4); scene.add(shade);
 const printM = std({ transparent: true, roughness: .6, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false });
 const glowM = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }); // the same lettering, lit, for night mode
+const guts = [], gearM = [M.brass, std({ color: '#efe6cf', roughness: .45 }), std({ color: '#d9912c', roughness: .4 }), std({ color: '#c8432c', roughness: .45 })];
+const gearG = (r, n) => { const s = new THREE.Shape(); for (let i = 0; i < n; i++) { const q = i / n * TAU, d = TAU / n; for (const [f, k] of [[0, r - .05], [.14, r + .045], [.4, r + .045], [.54, r - .05]]) s[i || f ? 'lineTo' : 'moveTo'](cos(q + f * d) * k, sin(q + f * d) * k) } s.closePath(); s.holes.push(disc(.05)); if (r > .33) for (let i = 0; i < 5; i++) { const q = i * TAU / 5; s.holes.push(disc(r * .19, cos(q) * r * .56, sin(q) * r * .56)) } return ext(s, .14, .015) };
+// trains of meshing gears, only ever in the empty parts of the front
+const gearTrains = L => { for (const line of L.gears) { let px, py, pr, dir = 1; line.forEach(([x, y, r, m], i) => { const g = group(cabinet, x, y, -.42), n = Math.round(r * 46); mesh(gearG(r, n), gearM[m], g, 0, 0, .07); mesh(cyl(.045, .24, 14), M.chrome, g); dir = i ? -dir : 1; if (i) { const q = Math.atan2(y - py, x - px); g.rotation.z = q + PI + PI / n * .5 } guts.push({ g, ratio: dir * .5 / r }); px = x; py = y; pr = r }) } };
 const buildCabinet = L => {
+  guts.length = 0;
   cabinet.traverse(o => { if (o.isMesh && o.geometry !== screwG && o.geometry !== slotG) o.geometry.dispose() }); cabinet.clear(); printM.map?.dispose();
   const { PW, PH } = L, off = k => SEC[k].position, H = (k, w, h, r, x, y) => hole(w, h, r, x + off(k).x, y + off(k).y);
   const face = rr(PW, PH, .18), sr = 1.36 * L.spk;
   face.holes.push(H('bay', BAY[2], BAY[3], .22, BAY[0], BAY[1]), H('vuL', VUW, VUH, .16, -VUX, VUY), H('vuR', VUW, VUH, .16, VUX, VUY), H('vfd', 2.66, VUH, .16, 0, VUY),
     H('keys', 8.9, 2.72, .16, 0, -3.02), H('ctrl', 1.12, .5, .07, -3.72, .06), disc(sr, L.spkL[0], L.spkL[1]), disc(sr, L.spkR[0], L.spkR[1]), ...RACK.map(y => H('rack', 7.86, .64, .08, 0, y)), ...[-3.72, -2.17, -.62].map(x => H('ctrl', 1.36, .5, .07, x, -.84)), ...SRC.map(([, , x, w]) => H('ctrl', w, .42, .06, x, .06)),
-    H('tune', 7.5, .86, .1, -.64, 0), H('tune', 1.06, .6, .08, 3.86, 0), H('util', .95, .42, .06, -.66, .12), H('util', .95, .42, .06, .66, .12));
-  mesh(ext(face, .34, .045, 3, 24), M.panel, cabinet);
-  for (const s of [-1, 1]) { const m = mesh(new RoundedBoxGeometry(.5, PH + .34, 5.6, 5, .13), woodM, cabinet, s * (PW / 2 + .25), 0, -2.44); if (s > 0) m.rotation.z = PI }
-  for (const s of [-1, 1]) mesh(new THREE.BoxGeometry(PW, .2, 5), woodM, cabinet, 0, s * (PH / 2 + .02), -2.9);
+    H('tune', 7.5, .86, .1, -.64, 0), H('tune', 1.06, .6, .08, 3.86, 0), ...UTIL.map(([, , x, y]) => H('util', .78, .34, .06, x, y)), ...[0, 1, 2, 3, 4].map(i => H('tune', 1.5, .4, .07, (i - 2) * 1.72, -.78)));
+  const plate = mesh(ext(face, .34, .045, 3, 24), SK.panel, cabinet, 0, 0, 0, !SK.clear);
+  if (SK.clear) { mesh(plate.geometry, M.glass, cabinet, 0, 0, .001, false, false); mesh(new THREE.PlaneGeometry(PW - .1, PH - .1), pcbM, cabinet, 0, 0, -1.72, false); // circuit board and parts behind the clear front
+    pcb.wrapS = pcb.wrapT = THREE.RepeatWrapping; pcb.repeat.set(PW / 10, PH / 20); gearTrains(L) }
+  for (const s of [-1, 1]) { const m = mesh(new RoundedBoxGeometry(.5, PH + .34, 5.6, 5, .13), SK.side, cabinet, s * (PW / 2 + .25), 0, -2.44); if (s > 0) m.rotation.z = PI }
+  for (const s of [-1, 1]) mesh(new THREE.BoxGeometry(PW, .2, 5), SK.side, cabinet, 0, s * (PH / 2 + .02), -2.9);
   for (const x of [-1, 1]) for (const y of [-1, 1]) screw(cabinet, x * (PW / 2 - .23), y * (PH / 2 - .23), .02, 1.15, .4 + x + y * .7);
   if (L.wide) { // carrying handle, stands up when there is room above and folds behind when there is not
     const h = new THREE.Group(), X = PW / 2 - 1.2, top = PH / 2; cabinet.add(h);
@@ -120,8 +139,8 @@ const buildCabinet = L => {
   // silkscreen printing
   const print = (K, lit) => tex(PW * K | 0, PH * K | 0, g => {
     let ox = 0, oy = 0; const at = k => { ox = off(k).x; oy = off(k).y }, X = x => (x + ox + PW / 2) * K, Y = y => (PH / 2 - y - oy) * K;
-    const T = (s, x, y, size, o = {}) => { g.fillStyle = lit ? (o.c ? '#ff7a4a' : '#ffc27a') : o.c || '#1d1a17'; g.font = o.cond ? COND.replace('%', size * K) : `${size * K}px ${MICH}`; g.letterSpacing = (o.sp || 0) * K + 'px'; g.textAlign = o.a || 'center'; g.textBaseline = 'middle'; g.fillText(s, X(x) + (o.a ? 0 : (o.sp || 0) * K / 2), Y(y)) };
-    const line = (x1, y1, x2, y2, w = .014, c = '#1d1a17') => { g.strokeStyle = lit ? (c === '#1d1a17' ? '#ffc27a' : '#ff7a4a') : c; g.lineWidth = w * K; g.beginPath(); g.moveTo(X(x1), Y(y1)); g.lineTo(X(x2), Y(y2)); g.stroke() };
+    const T = (s, x, y, size, o = {}) => { g.fillStyle = lit ? (o.c ? '#ff7a4a' : '#ffc27a') : o.c ? SK.red : SK.ink; g.font = o.cond ? COND.replace('%', size * K) : `${size * K}px ${MICH}`; g.letterSpacing = (o.sp || 0) * K + 'px'; g.textAlign = o.a || 'center'; g.textBaseline = 'middle'; g.fillText(s, X(x) + (o.a ? 0 : (o.sp || 0) * K / 2), Y(y)) };
+    const line = (x1, y1, x2, y2, w = .014, c = '#1d1a17') => { g.strokeStyle = lit ? (c === '#1d1a17' ? '#ffc27a' : '#ff7a4a') : c === '#1d1a17' ? SK.ink : SK.red; g.lineWidth = w * K; g.beginPath(); g.moveTo(X(x1), Y(y1)); g.lineTo(X(x2), Y(y2)); g.stroke() };
     at('head'); T('STEREO CASSETTE RECORDER', -4.18, 9.58, .19, { a: 'left', sp: .045, cond: 1 });
     T('POWER', 2.2, 9.98, .19, { sp: .03, cond: 1 }); T('ON', 3.4, 10.26, .16, { cond: 1, a: 'left' }); T('OFF', 3.4, 9.7, .16, { cond: 1, a: 'left' });
     at('vuL'); T('LEFT', -VUX, .72, .175, { cond: 1, sp: .05 }); at('vuR'); T('RIGHT', VUX, .72, .175, { cond: 1, sp: .05 }); at('vfd'); T('PEAK SPECTRUM', 0, .72, .175, { cond: 1, sp: .05 });
@@ -130,20 +149,22 @@ const buildCabinet = L => {
     for (const [, n, x] of SRC) T(n, x, .43, .165, { cond: 1, sp: .03 });
     for (const [n, y] of [['BASS', .19], ['TREBLE', -.82]]) { for (let i = 0; i <= 10; i++) { const a = (225 - i * 27) * PI / 180, r2 = i === 5 ? .46 : .43; line(.98 + cos(a) * .39, y + sin(a) * .39, .98 + cos(a) * r2, y + sin(a) * r2, i === 5 ? .026 : .014) } T(n, .98, y - .43, .14, { cond: 1, sp: .02 }) }
     // volume scale
-    for (let i = 0; i <= 40; i++) { const a = (225 - i * 6.75) * PI / 180, big = i % 4 === 0, r1 = .9, r2 = big ? 1.01 : .955, q = i > 34 ? '#b52b12' : '#1d1a17'; line(3.02 + cos(a) * r1, -.45 + sin(a) * r1, 3.02 + cos(a) * r2, -.45 + sin(a) * r2, big ? .028 : .014, q); if (i % 8 === 0 && i !== 16 && i !== 24 || i === 0) T(String(i / 4), 3.02 + cos(a) * 1.15, -.45 + sin(a) * 1.13, .175, { cond: 1, c: q }) }
+    for (let i = 0; i <= 40; i++) { const a = (225 - i * 6.75) * PI / 180, big = i % 4 === 0, r1 = .9, r2 = big ? 1.01 : .955, q = i > 34 ? '#b52b12' : '#1d1a17'; line(3.02 + cos(a) * r1, -.45 + sin(a) * r1, 3.02 + cos(a) * r2, -.45 + sin(a) * r2, big ? .028 : .014, q); if (i % 8 === 0 && i !== 16 && i !== 24 || i === 0) T(String(i / 4), 3.02 + cos(a) * 1.15, -.45 + sin(a) * 1.13, .175, { cond: 1, c: i > 34 }) }
     T('VOLUME', 3.02, -1.4, .175, { cond: 1, sp: .05 });
-    at('util'); T('HI-FI', 0, .58, .2, { sp: .03 }); T('NIGHT', -.66, -.28, .165, { cond: 1, sp: .03 }); T('SLEEP', .66, -.28, .165, { cond: 1, sp: .03 });
+    at('util'); for (const [, n, x, y] of UTIL) T(n, x, y - .325, .155, { cond: 1, sp: .02 });
     if (L.wide) { at('rack'); T('CASSETTES', 0, -4.36, .2, { cond: 1, sp: .06 }) }
   });
   const K = L.wide ? min(148, 4000 / PW) : 170; printM.map = print(K, false); glowM.map?.dispose(); glowM.map = print(K * .6, true); glowM.needsUpdate = true;
   printM.needsUpdate = true; mesh(new THREE.PlaneGeometry(PW, PH), printM, cabinet, 0, 0, .004, false); mesh(new THREE.PlaneGeometry(PW, PH), glowM, cabinet, 0, 0, .006, false, false);
 };
+let badgeM;
 P = SEC.head;
 {
   // raised badge
   const b = tex(1400, 190, (g, w, h) => { g.fillStyle = '#fff'; g.font = `128px ${MICH}`; g.letterSpacing = '14px'; g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillText('TAPE DECK', 8, h / 2) });
+  badgeM = [std({ map: b, metalness: 1, roughness: .3, transparent: true, alphaTest: .4 }), std({ map: b, metalness: .3, roughness: .28, transparent: true, alphaTest: .4 })];
   const mk = (z, m) => mesh(new THREE.PlaneGeometry(4.9, .665), m, P, -1.75, 10.04, z, false, false);
-  for (let i = 0; i < 6; i++) mk(.008 + i * .008, std({ map: b, color: i < 5 ? '#4a463f' : '#26221e', metalness: i < 5 ? 1 : .3, roughness: i < 5 ? .3 : .28, transparent: true, alphaTest: .4 }));
+  for (let i = 0; i < 6; i++) mk(.008 + i * .008, badgeM[i < 5 ? 0 : 1]);
 }
 
 // ---------- power toggle and pilot lamp ----------
@@ -205,14 +226,17 @@ const LABELS = [
   (g, w, h, t) => { g.fillStyle = '#e4e8e6'; g.fillRect(0, 0, w, h); g.save(); g.beginPath(); g.rect(0, h * .32, w, h * .56); g.clip(); ['#27435a', '#3d647c', '#6890a0', '#9db9bf'].forEach((c, i) => { g.fillStyle = c; g.fillRect(0, h * (.32 + i * .14), w, h * .15) }); g.strokeStyle = 'rgba(235,244,244,.4)'; g.lineWidth = 3; for (let i = -10; i < 60; i++) { g.beginPath(); g.moveTo(i * 26, h * .3); g.lineTo(i * 26 - 60, h * .9); g.stroke() } g.restore() },
   (g, w, h, t) => { g.fillStyle = '#f4f2ea'; g.fillRect(0, 0, w, h); g.fillStyle = '#d8392a'; g.fillRect(0, h * .88, w, h * .12); g.strokeStyle = '#a9b9c9'; g.lineWidth = 2; for (let i = 0; i < 5; i++) { g.beginPath(); g.moveTo(20, h * (.36 + i * .11)); g.lineTo(w - 20, h * (.36 + i * .11)); g.stroke() } }];
 const fit = (g, s, x, y, size, W, font) => { g.font = `${size}px ${font}`; const m = g.measureText(s).width; if (m > W) { if (W / m < .62) { while (s.length > 4 && g.measureText(s + '…').width > W / .62) s = s.slice(0, -1); s += '…' } g.save(); g.translate(x, y); g.scale(W / g.measureText(s).width, 1); g.fillText(s, 0, 0); g.restore() } else g.fillText(s, x, y) };
-const drawLabel = (t, i, name, tag, side) => { const g = t.g, w = g.canvas.width, h = g.canvas.height; LABELS[i](g, w, h);
+const INKS = ['#d8392a', '#e2951f', '#2f7d5b', '#2b5fa8', '#7b4a9c'];
+const drawLabel = (t, i, name, tag, side, art) => { const g = t.g, w = g.canvas.width, h = g.canvas.height; LABELS[i](g, w, h);
+  if (art?.ink && i === 3) { g.fillStyle = art.ink; g.fillRect(0, h * .88, w, h * .12) }
+  if (art?.img) { const m = art.img, k = max(w / m.width, h * .7 / m.height), iw = w / k, ih = h * .7 / k; g.drawImage(m, (m.width - iw) / 2, (m.height - ih) / 2, iw, ih, 0, h * .3, w, h * .7) }
   g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = '#1d1a17'; g.letterSpacing = '0px'; g.font = `78px ${MICH}`; g.fillText(side, 34, 118);
   g.strokeStyle = 'rgba(60,50,40,.45)'; g.lineWidth = 2; for (const y of [.215, .29]) { g.beginPath(); g.moveTo(140, h * y); g.lineTo(w - 40, h * y); g.stroke() }
   g.fillStyle = ['#1f2f73', '#2a2320', '#1d3c4c', '#1b2a80'][i]; fit(g, name, 156, h * .19, 84, w - 330, HAND);
-  g.fillStyle = '#1d1a17'; g.font = `24px ${MICH}`; g.fillText(tag, 34, h * .965); g.textAlign = 'right'; g.fillText(i === 3 ? 'TYPE I' : 'TYPE II', w - 34, h * .965);
+  if (!art?.img) { g.fillStyle = '#1d1a17'; g.font = `24px ${MICH}`; g.fillText(tag, 34, h * .965); g.textAlign = 'right'; g.fillText(i === 3 ? 'TYPE I' : 'TYPE II', w - 34, h * .965) }
   const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,255,255,.08)'); gr.addColorStop(1, 'rgba(60,40,20,.12)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); t.needsUpdate = true };
 const SPINE = ['#c93f1c', '#ef9130', '#3d647c', '#d8392a'];
-const drawSpine = (t, i, name, tag, side) => { const g = t.g, w = g.canvas.width, h = g.canvas.height; g.fillStyle = '#f1e8d3'; g.fillRect(0, 0, w, h); g.fillStyle = SPINE[i]; g.fillRect(0, 0, 70, h); g.fillRect(w - 150, 0, 150, h); g.fillStyle = '#fff'; g.font = `26px ${MICH}`; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(side, 35, h / 2 + 2); g.fillText(tag, w - 75, h / 2 + 2); g.textAlign = 'left'; g.fillStyle = '#22265c'; fit(g, name, 96, h / 2 + 3, 54, w - 270, HAND); t.needsUpdate = true };
+const drawSpine = (t, i, name, tag, side, art) => { const g = t.g, w = g.canvas.width, h = g.canvas.height; g.fillStyle = '#f1e8d3'; g.fillRect(0, 0, w, h); g.fillStyle = art?.ink || SPINE[i]; g.fillRect(0, 0, 70, h); g.fillRect(w - 150, 0, 150, h); g.fillStyle = '#fff'; g.font = `26px ${MICH}`; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText(side, 35, h / 2 + 2); g.fillText(tag, w - 75, h / 2 + 2); g.textAlign = 'left'; g.fillStyle = '#22265c'; fit(g, name, 96, h / 2 + 3, 54, w - 270, HAND); t.needsUpdate = true };
 
 const makeTape = (i, name, tag, shell) => {
   const g = group(P), o = { g, i, name, tag, side: 'A' };
@@ -238,7 +262,7 @@ const makeTape = (i, name, tag, shell) => {
   mesh(new THREE.BoxGeometry(4.2, .012, .36), packM, g, 0, -CH / 2 - .004, 0, false);
   for (const x of [-3.3, 3.3]) mesh(cyl(.17, .4, 20), M.white, g, x, -2.0, 0, false);
   o.wind = p => { const f2 = FULL * FULL, h2 = HUB * HUB; o.rL = sqrt(f2 - p * (f2 - h2)); o.rR = sqrt(h2 + p * (f2 - h2)); o.reels[0].pk.scale.set(o.rL, o.rL, 1); o.reels[1].pk.scale.set(o.rR, o.rR, 1) };
-  o.relabel = (n = o.name) => { o.name = n; drawLabel(o.label, i, n, tag, o.side); drawSpine(o.spine, i, n, tag, o.side) }; o.relabel(); o.wind(0); return o;
+  o.relabel = (n = o.name) => { o.name = n; drawLabel(o.label, i, n, tag, o.side, o.art); drawSpine(o.spine, i, n, tag, o.side, o.art) }; o.relabel(); o.wind(0); return o;
 };
 const tapes = [
   makeTape(0, 'Night Drive', 'C-60', std({ color: '#1b1918', roughness: .42 })),
@@ -356,27 +380,32 @@ const makeKnob = (x, y, size) => {
 const { knob, turn: knobTurn } = makeKnob(3.02, -.45, .8), bassKnob = makeKnob(.98, .19, .35), trebleKnob = makeKnob(.98, -.82, .35);
 
 // ---------- small lamp buttons ----------
-const lampBtn = (sec, id, x, y, w, color, glowColor = color) => {
-  P = SEC[sec]; well(w, .42, .7, x, y, -.05); const g = group(P, x, y, 0), m = phy({ color: '#7a4012', roughness: .3, emissive: color, emissiveIntensity: 0, clearcoat: .6, clearcoatRoughness: .15 });
-  mesh(new RoundedBoxGeometry(w - .08, .33, .7, 4, .05), M.steel, g, 0, 0, -.1); mesh(new RoundedBoxGeometry(w - .32, .12, .1, 3, .035), m, g, 0, 0, .25, false);
+const lampBtn = (sec, id, x, y, w, color, glowColor = color, h = .42) => {
+  P = SEC[sec]; well(w, h, .7, x, y, -.05); const g = group(P, x, y, 0), m = phy({ color: '#7a4012', roughness: .3, emissive: color, emissiveIntensity: 0, clearcoat: .6, clearcoatRoughness: .15 });
+  mesh(new RoundedBoxGeometry(w - .08, h - .09, .7, 4, .05), M.steel, g, 0, 0, -.1); mesh(new RoundedBoxGeometry(w - .32, .12, .1, 3, .035), m, g, 0, 0, .25, false);
   return { id, g, m, x: 0, v: 0, lamp: 0, held: false, glow: glow(P, x, y, .32, 1.7, glowColor) } };
 const srcBtns = SRC.map(([id, , x, w]) => lampBtn('ctrl', id, x, .06, w, '#ffb454'));
-const nightBtn = lampBtn('util', 'night', -.66, .12, .95, '#6aa8ff'), sleepBtn = lampBtn('util', 'sleep', .66, .12, .95, '#ffb454');
+const utilBtns = UTIL.map(([id, , x, y]) => lampBtn('util', id, x, y, .78, id === 'night' ? '#6aa8ff' : id === 'eco' ? '#7dff8a' : '#ffb454', undefined, .34));
 
 // ---------- FM tuner: lit dial, red needle, thumbwheel ----------
 P = SEC.tune;
 const FM_X = f => -4.12 + (f - 87.5) / 21 * 6.96;
-const dialTex = tex(1500, 172, (g, w, h) => {
+const deadDots = new Set(), drawDial = (g, w, h) => {
   const l = g.createLinearGradient(0, 0, 0, h); l.addColorStop(0, '#d98f2c'); l.addColorStop(.35, '#ffdf96'); l.addColorStop(1, '#f0b04a'); g.fillStyle = l; g.fillRect(0, 0, w, h);
   const X = f => (FM_X(f) + .64 + 3.75) / 7.5 * w; g.fillStyle = g.strokeStyle = '#2a1606'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (let f = 88; f <= 108.01; f += .5) { const big = Math.abs(f % 4) < .01, mid = Math.abs(f % 1) < .01; g.lineWidth = big ? 5 : 2.5; g.beginPath(); g.moveTo(X(f), 114); g.lineTo(X(f), big ? 82 : mid ? 92 : 101); g.stroke(); if (big) { g.font = COND.replace('%', 50); g.fillText(String(Math.round(f)), X(f), 52) } }
   g.lineWidth = 3; g.beginPath(); g.moveTo(X(87.5), 114); g.lineTo(X(108.5), 114); g.stroke();
-  g.fillStyle = '#b8250e'; for (const s of STATIONS) { g.beginPath(); g.arc(X(s.f), 134, 8, 0, TAU); g.fill() }
-});
+  g.fillStyle = '#b8250e'; for (const s of STATIONS) if (!deadDots.has(s.f)) { g.beginPath(); g.arc(X(s.f), 134, 8, 0, TAU); g.fill() }
+}, dialTex = tex(1500, 172, drawDial), redrawDial = () => { drawDial(dialTex.g, 1500, 172); dialTex.needsUpdate = true };
 well(7.54, .9, .5, -.64, 0, -.05); const dialM = new THREE.MeshBasicMaterial({ map: dialTex }); mesh(new THREE.PlaneGeometry(7.5, .86), dialM, P, -.64, 0, -.34, false, false);
 const tuneNeedle = group(P, 0, 0, -.22); mesh(new THREE.BoxGeometry(.05, .84, .03), std({ color: '#d32a10', emissive: '#ff3010', emissiveIntensity: .7, roughness: .4 }), tuneNeedle, 0, 0, 0, false); mesh(new THREE.PlaneGeometry(.06, .84), needleShadowM, tuneNeedle, .06, 0, -.1, false, false);
 { const bz = rr(7.5, .86, .1); bz.holes.push(hole(7.36, .72, .06, 0, 0)); mesh(ext(bz, .28, .03), M.gloss, P, -.64, 0, -.03); mesh(ext(rr(7.4, .76, .06), .04, .01), M.glass, P, -.64, 0, -.07, false, false) }
 const dialGlow = glow(P, -.64, 0, .15, 1, '#ffb040'); dialGlow.scale.set(11, 3.2, 1);
+// five preset buttons under the dial
+const presetBtns = [0, 1, 2, 3, 4].map(i => { const x = (i - 2) * 1.72; well(1.54, .44, .7, x, -.78, -.05); const g = group(P, x, -.78, 0);
+  const num = lit => tex(256, 60, (k, w, h) => { k.fillStyle = lit ? '#000' : '#e9e5dc'; k.fillRect(0, 0, w, h); k.fillStyle = lit ? '#ffb454' : '#1b1816'; k.font = `38px ${MICH}`; k.textAlign = 'center'; k.textBaseline = 'middle'; k.fillText(String(i + 1), w / 2, h / 2 + 2) });
+  mesh(new RoundedBoxGeometry(1.42, .32, .7, 4, .06), M.steel, g, 0, 0, -.1); const m = std({ map: num(false), roughness: .4, metalness: .2, emissive: '#ffffff', emissiveMap: num(true), emissiveIntensity: 0 }); mesh(new THREE.PlaneGeometry(1.24, .25), m, g, 0, 0, .253, false);
+  const dot = new THREE.MeshBasicMaterial({ color: '#3a1d08' }); mesh(new THREE.CircleGeometry(.045, 20), dot, g, .5, 0, .256, false, false); return { i, g, m, dot, x: 0, v: 0, lamp: 0, held: false, glow: glow(P, x + .5, -.78, .3, .8, '#ffb454') } });
 well(1.1, .64, 1.6, 3.86, 0, -.05);
 const wheel = group(P, 3.86, 0, -.62); { const s = new THREE.Shape(), n = 56; for (let i = 0; i <= n * 2; i++) { const q = i / (n * 2) * TAU, r = i % 2 ? .8 : .755; s[i ? 'lineTo' : 'moveTo'](cos(q) * r, sin(q) * r) } const g = ext(s, .5, .04, 2); g.translate(0, 0, .25); g.rotateX(PI / 2); mesh(g, M.steel, wheel) }
 
@@ -420,18 +449,21 @@ const shapeRibbon = s => { const p = ribbonG.attributes.position; for (let i = 0
 const layoutFor = aspect => {
   if (aspect > 1) { // laptop, PC, or a phone on its side
     const PW = 27.9, PH = 13, handle = aspect < 1.98;
-    return { key: 'wide' + handle, wide: true, handle, PW, PH, spk: 2.12, spkL: [-9.3, -2.82], spkR: [9.3, -2.82], fov: 17, viewW: 29, viewH: handle ? 15.15 : 13.6, midY: handle ? .8 : 0,
-      pos: { head: [-9.35, -4.4], ctrl: [-9.3, 3.75], vuL: [0, 3.17], vfd: [0, 3.17], vuR: [0, 3.17], bay: [0, -5.76], keys: [0, -1.48], rack: [9.3, 10.3], tune: [9.3, 1.75], util: [-9.3, 1.32] } };
+    return { key: 'wide' + handle, wide: true, handle, PW, PH, spk: 2.06, spkL: [-9.3, -2.95], spkR: [9.3, -2.95], fov: 17, viewW: 29, viewH: handle ? 15.15 : 13.6, midY: handle ? .8 : 0,
+      gears: [[[-12.75, 1.5, .62, 0], [-11.78, 1.5, .35, 1], [-11.3, 1.5 + .38, .26, 3]], [[-7.0, 1.3, .35, 2], [-6.02, 1.3, .62, 0], [-5.12, 1.62, .33, 1]], [[-5.15, -5.6, .4, 1], [-5.15, -4.8, .4, 0], [-5.15, -4.06, .34, 3]], [[5.15, -5.6, .4, 2], [5.15, -4.8, .4, 1], [5.15, -4.06, .34, 0]]],
+      pos: { head: [-9.35, -4.4], ctrl: [-9.3, 3.75], vuL: [0, 3.17], vfd: [0, 3.17], vuR: [0, 3.17], bay: [0, -5.76], keys: [0, -1.48], rack: [9.3, 10.42], tune: [9.3, 2.08], util: [-9.3, 1.36] } };
   }
-  const viewW = 10.4, want = clamp(viewW / aspect - .5, 20.9, 25.5), PH = Math.round(want * 20) / 20, spk = clamp((PH - .32 - 18.22 - 7 * .16) / 3.04, .45, 1);
+  const viewW = 10.4, want = clamp(viewW / aspect - .5, 21.55, 25.5), PH = Math.round(want * 20) / 20, spk = clamp((PH - .32 - 18.75 - 7 * .14) / 3.04, .49, 1);
   // stack the blocks from the top and share out whatever height is left as even gaps
-  const blocks = [['head', 10.62, 9.44], [['bay'], 9.3, 3.06], [['vuL', 'vfd', 'vuR'], 2.81, .62], [['tune'], .5, -.5], [['ctrl'], .54, -1.52], [['keys'], -1.66, -4.38], [['rack'], -4.66, -7.49], ['spk', 1.52 * spk, -1.52 * spk]];
+  const blocks = [['head', 10.62, 9.44], [['bay'], 9.3, 3.06], [['vuL', 'vfd', 'vuR'], 2.81, .62], [['tune'], .5, -1.03], [['ctrl'], .54, -1.52], [['keys'], -1.66, -4.38], [['rack'], -4.66, -7.49], ['spk', 1.52 * spk, -1.52 * spk]];
   const used = blocks.reduce((s, x) => s + x[1] - x[2], 0), gap = (PH - .32 - used) / 7, pos = {}; let y = PH / 2 - .13, sy = 0;
   for (const [k, t, b] of blocks) { if (k === 'spk') sy = y - t; else for (const n of [].concat(k)) pos[n] = [0, y - t]; y -= t - b + gap }
-  pos.util = [0, sy - .12];
-  return { key: 'tall' + PH, wide: false, PW: 9.46, PH, spk, spkL: [-SPX, sy], spkR: [SPX, sy], fov: 24, viewW, viewH: PH + .5, midY: 0, pos };
+  pos.util = [0, sy + .06];
+  const ry = pos.rack[1], gears = [-1, 1].map(s => [0, 1, 2, 3, 4].map(i => [s * 4.32, ry - 4.96 - i * .56, .28, (i + (s > 0 ? 1 : 0)) % 4])); gears.push([[1.22, pos.head[1] + 9.98, .27, 0]]);
+  return { key: 'tall' + PH, gears, wide: false, PW: 9.46, PH, spk, spkL: [-SPX, sy], spkR: [SPX, sy], fov: 24, viewW, viewH: PH + .5, midY: 0, pos };
 };
 let LAY = null;
+const applySkin = id => { SK = SKINS[id] || SKINS.walnut; badgeM.forEach((m, i) => m.color.set(SK.badge[i])); keys.forEach(k => { k.m.color.set(SK.key); k.m.metalness = SK.keyMetal }); LAY = null };
 const applyLayout = aspect => {
   const L = layoutFor(aspect); if (LAY?.key === L.key) return false; LAY = L;
   for (const k in L.pos) SEC[k].position.set(L.pos[k][0], L.pos[k][1], 0);
@@ -452,9 +484,9 @@ const SONGS = [
 const songLen = t => floor(32000 * 60 / SONGS[t.i][t.side][1].bpm * 32) * 3 / 32000;
 
 // things the deck remembers between visits
-const MEM = { volume: .8, bass: .5, treble: .5, mode: 'clean', night: false, freq: 88.7, wear: {} };
+const MEM = { volume: .8, bass: .5, treble: .5, mode: 'clean', night: false, freq: 88.7, wear: {}, presets: [null, null, null, null, null], dead: {}, shuffle: false, repeat: 0, eco: false, skin: 'walnut', last: null };
 try { Object.assign(MEM, JSON.parse(localStorage.getItem('tape-deck') || '{}')) } catch { }
-let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('tape-deck', JSON.stringify(MEM)) } catch { } }, 400) };
+let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 400) }, saveNow = () => { try { localStorage.setItem('tape-deck', JSON.stringify(MEM)) } catch { } };
 
 tapes.forEach(t => { t.pos = 0; t.buf = null; t.angle = [0, 0]; t.seat = 'rack'; t.kind = t.i < 3 ? 'song' : 'empty'; t.other = null });
 const D = { power: false, onAt: 0, run: null, cur: 0, busy: false, queued: null, doorOpen: false, doorA: 0, doorV: 0, speed: 0, motor: 0, count: 0, resetting: false, bat: { x: -1, v: 0 }, reset: { x: 0, v: 0, held: false }, bridge: { x: 0, v: 0 }, pinch: { x: 0, v: 0 }, volume: MEM.volume, knob: MEM.volume, engage: 0, track: 0, next: null, seek: null, heard: 0, loading: false,
@@ -478,13 +510,14 @@ const openLine = async () => { // pressing it again picks another tab
   D.msg = null; if (!ok) { flash('NO SOUND', 'TICK "ALSO SHARE TAB AUDIO"', 7); return } if (!D.power) { Sound.lineClose(); return } D.heard = T; setSource('line'); wake(3) };
 
 const press = id => {
-  Sound.init(); navigator.vibrate?.(12); wake(2);
+  Sound.init(); Sound.onWake(); navigator.vibrate?.(12); wake(2); setTimeout(media, 400);
   const k = key(id); k.held = true;
   if (id === 'eject' || id === 'stop') D.seek = null;
   if (id === 'eject') { Sound.fx('eject'); release('rec', 'play', 'rew', 'ff', 'pause'); toggleDoor(); return }
   if (id === 'stop') { if (release('rec', 'play', 'rew', 'ff', 'pause')) Sound.fx('stop'); else Sound.fx('pause'); say('Stopped'); return }
   if (id === 'pause') { k.latched = !k.latched; Sound.fx(k.latched ? 'pause' : 'release'); say(k.latched ? 'Paused' : 'Pause off'); return }
   if (id === 'rec') { startRec(); return }
+  if (D.src === 'fm' && D.power && (id === 'ff' || id === 'rew')) { Sound.fx(id); hop(id === 'ff' ? 1 : -1); return } // on FM these two step through the stations
   setSource('tape');
   if (D.rec && id === 'play') return;
   Sound.fx(id);
@@ -540,10 +573,15 @@ const checkSleep = () => { if (!D.sleep) return; const left = (D.sleepEnd - Date
 const station = f => STATIONS.reduce((a, s) => abs(s.f - f) < abs(a.f - f) ? s : a);
 const setFreq = f => { const old = D.freq; D.freq = MEM.freq = clamp(f, 87.5, 108.5); D.spin += (D.freq - old) * .9; if (floor(D.freq * 5) !== floor(old * 5)) Sound.fx('detent'); D.tuned = T; if (D.src !== 'fm' && D.power) setSource('fm'); save(); wake(2) };
 const settle = () => { const s = station(D.freq); if (abs(s.f - D.freq) < .26) setFreq(s.f) }; // automatic frequency control pulls onto a near station
+const alive = s => !(MEM.dead[s.f] > Date.now() - 2 * 864e5), hop = d => { const l = STATIONS.filter(alive), a = l.length ? l : STATIONS, s = d > 0 ? a.find(x => x.f > D.freq + .05) || a[0] : a.findLast(x => x.f < D.freq - .05) || a[a.length - 1]; setFreq(s.f) };
+const dots = () => { deadDots.clear(); for (const s of STATIONS) if (!alive(s)) deadDots.add(s.f); redrawDial(); wake() };
+const preset = i => { const f = MEM.presets[i]; if (!D.power) return; if (f == null) { flash('EMPTY', D.src === 'fm' ? 'HOLD TO SAVE THIS STATION' : 'TUNE THE RADIO, THEN HOLD'); return } setSource('fm'); setFreq(f) };
+const keepPreset = i => { if (!D.power) return; if (D.src !== 'fm') { flash('PRESET ' + (i + 1), 'SWITCH TO FM FIRST'); return } const s = station(D.freq), f = abs(s.f - D.freq) < .2 ? s.f : D.freq; MEM.presets[i] = f; save(); Sound.fx('reset'); navigator.vibrate?.(30); flash('SAVED ' + (i + 1), abs(s.f - f) < .01 ? s.n.toUpperCase() : f.toFixed(1) + ' MHZ') };
 const radio = dt => {
   spring(D.needle, D.freq, 16, .85, dt); tuneNeedle.position.x = FM_X(D.needle.x); wheel.rotation.y = D.spin;
   const on = D.src === 'fm' && D.power && T - D.onAt > 1.5; if (on !== D.fmOn) { D.fmOn = on; if (Sound.ac) Sound.fmPower(on) }
   if (D.src === 'line') wake(.6);
+  if (on && Sound.fmState !== D.fmWas) { D.fmWas = Sound.fmState; const s = station(D.freq); if (D.fmWas === 'ok' || D.fmWas === 'direct') { D.fmProof = true; if (MEM.dead[s.f]) { delete MEM.dead[s.f]; save(); dots() } } if (D.fmWas === 'none' && D.fmProof && navigator.onLine) { MEM.dead[s.f] = Date.now(); save(); dots() } } // only trust a silence once another station has worked
   if (on) { const s = station(D.needle.x), off = s.f - D.needle.x, k = exp(-((off / .12) ** 2)); if (abs(off) > .3) Sound.fmTune(null, 0, off); else if (T - (D.tuned || 0) > .3 || k < .01) Sound.fmTune(s, k, off); wake(.6) }
 };
 
@@ -551,46 +589,60 @@ const radio = dt => {
 const DB = { list: [], ready: new Promise(res => { try { const q = indexedDB.open('tape-deck', 2); q.onupgradeneeded = () => { for (const [n, o] of [['recs', { keyPath: 'id' }], ['tracks', {}]]) if (!q.result.objectStoreNames.contains(n)) q.result.createObjectStore(n, o) }; q.onsuccess = () => res(q.result); q.onerror = () => res(null) } catch { res(null) } }),
   async run(mode, fn, store = 'recs') { const d = await DB.ready; if (!d) return null; return new Promise((r, j) => { const x = d.transaction(store, mode), q = fn(x.objectStore(store)); q.onerror = () => j(q.error); x.onabort = () => j(x.error); if (mode === 'readonly') q.onsuccess = () => r(q.result); else x.oncomplete = () => r(true) }) },
   async load() { try { DB.list = (await DB.run('readonly', s => s.getAll())) || [] } catch { } DB.list.sort((a, b) => b.id - a.id) },
-  async put(r) { if (!DB.list.includes(r)) DB.list.unshift(r); try { if ((await DB.run('readwrite', s => { const { files, kept, ...keep } = r; return s.put(keep) })) === null) return false; navigator.storage?.persist?.().catch(() => { }); return true } catch { return false } },
-  async del(r) { DB.list = DB.list.filter(x => x !== r); try { await DB.run('readwrite', s => s.delete(r.id)); if (r.tracks) await DB.run('readwrite', s => s.delete(IDBKeyRange.bound([r.id, 0], [r.id, 1e6])), 'tracks') } catch { } } };
-DB.load();
+  async put(r) { if (!DB.list.includes(r)) DB.list.unshift(r); try { if ((await DB.run('readwrite', s => { const { files, kept, img, ...keep } = r; return s.put(keep) })) === null) return false; navigator.storage?.persist?.().catch(() => { }); return true } catch { return false } },
+  async del(r) { for (const m of DB.list) if (m !== r && m.tracks?.some(t => t.from?.id === r.id)) { let n = m.nextN || 0; for (const t of m.tracks) if (t.from?.id === r.id) { try { const blob = await songBlob(r, r.tracks ? r.tracks[t.from.n] : t); await DB.run('readwrite', s => s.put(blob, [m.id, n]), 'tracks'); t.from = { id: m.id, n: n++ } } catch { } } m.nextN = n; await DB.put(m) }
+    DB.list = DB.list.filter(x => x !== r); try { await DB.run('readwrite', s => s.delete(r.id)); if (r.tracks) await DB.run('readwrite', s => s.delete(IDBKeyRange.bound([r.id, 0], [r.id, 1e6])), 'tracks') } catch { } } };
+DB.loaded = DB.load();
 const own = tapes[3];
 const load3 = async prep => { await free(); if (D.cur === 3) { await insert(3); await free() } prep(); await insert(3) };
-const blank = () => { drop3(); own.kind = 'blank'; own.buf = null; own.pos = 0; own.rec = own.album = null; own.angle = [0, 0]; own.wind(0); own.relabel('Blank tape') };
-// ---------- albums: many songs on one tape, unpacked one at a time ----------
-const isAlb = () => D.cur === 3 && own.kind === 'album', tracks = () => own.album.tracks, startOf = n => tracks().slice(0, n).reduce((s, t) => s + t.dur, 0), albumLen = () => startOf(1e9);
-const songBlob = async (al, n) => al.files?.[n] || DB.run('readonly', s => s.get([al.id, n]), 'tracks');
-const unpack = async (al, n) => { const tr = al.tracks[n], blob = await songBlob(al, n); if (!blob) throw Error('missing'); if (tr.dur > 600) return { duration: tr.dur, url: URL.createObjectURL(blob) }; const buf = await Sound.decode(blob); tr.dur = buf.duration; return buf };
-const drop3 = () => { if (own.buf?.url) URL.revokeObjectURL(own.buf.url); if (D.next?.buf?.url) URL.revokeObjectURL(D.next.buf.url); own.buf = null; D.next = null };
-const openSong = async () => { const al = own.album, n = D.track; if (D.loading === al.id + ':' + n) return; const tok = D.loading = al.id + ':' + n;
-  try { const buf = await unpack(al, n); if (own.album === al && D.track === n && !own.buf) { own.buf = buf; own.pos = min(own.pos, max(0, buf.duration - .1)) } }
-  catch { if (own.album === al && D.track === n) { al.tracks[n].bad = true; flash("CAN'T PLAY IT", al.tracks[n].name.toUpperCase()); const k = al.tracks.findIndex((t, i) => i > n && !t.bad); if (k > 0) { D.track = k; own.pos = 0 } else autoStop() } }
-  if (D.loading === tok) D.loading = false; wake() };
-const prefetch = () => { const al = own.album, n = D.track + 1; if (D.next || !al.tracks[n] || al.tracks[n].bad) return; const me = D.next = { n, buf: null }; unpack(al, n).then(buf => { if (D.next === me && own.album === al) { me.buf = buf; if (D.run === 'play') Sound.queue(buf) } }, () => { al.tracks[n].bad = true }) };
+const blank = () => { drop3(); own.kind = 'blank'; own.buf = null; own.pos = 0; own.rec = own.album = own.art = null; own.list = []; own.angle = [0, 0]; own.wind(0); own.relabel('Blank tape') };
+// ---------- albums and mixtapes: many songs on one tape, unpacked one at a time ----------
+const isAlb = () => D.cur === 3 && own.kind === 'album', tracks = () => own.list, startOf = n => tracks().slice(0, n).reduce((s, t) => s + t.dur, 0), albumLen = () => startOf(1e9), bad = new WeakSet();
+const refOf = (al, tr) => tr.from || { id: al.id, n: al.tracks.indexOf(tr) };
+const songBlob = async (al, tr) => { const q = refOf(al, tr), src = q.id === al.id ? al : DB.list.find(x => x.id === q.id); if (q.id !== al.id && src?.blob) return src.blob; return src?.files?.[q.n] || DB.run('readonly', s => s.get([q.id, q.n]), 'tracks') };
+const unpack = async (al, tr) => { const blob = await songBlob(al, tr); if (!blob) throw Error('missing'); if (tr.dur > 600) return { duration: tr.dur, url: URL.createObjectURL(blob) }; const buf = await Sound.decode(blob); tr.dur = buf.duration; return buf };
+const freeBuf = x => { if (x?.url) URL.revokeObjectURL(x.url) };
+const drop3 = () => { Sound.unqueue(); if (D.next?.buf !== own.buf) freeBuf(D.next?.buf); freeBuf(own.buf); own.buf = null; D.next = null };
+const openSong = async () => { const al = own.album, tr = tracks()[D.track]; if (D.loading === tr) return; D.loading = tr;
+  try { const buf = await unpack(al, tr); if (own.album === al && tracks()[D.track] === tr && !own.buf) { own.buf = buf; own.pos = min(own.pos, max(0, buf.duration - .1)) } }
+  catch { if (own.album === al && tracks()[D.track] === tr) { bad.add(tr); flash("CAN'T PLAY IT", tr.name.toUpperCase()); const k = tracks().findIndex((t, i) => i > D.track && !bad.has(t)); if (k > 0) { D.track = k; own.pos = 0 } else autoStop() } }
+  if (D.loading === tr) D.loading = false; wake() };
+const nextSong = () => { if (MEM.repeat === 2) return D.track; for (let k = D.track + 1; k < tracks().length; k++) if (!bad.has(tracks()[k])) return k; return MEM.repeat === 1 ? max(0, tracks().findIndex(t => !bad.has(t))) : -1 };
+const prefetch = () => { const al = own.album, n = nextSong(); if (D.next || n < 0) return; const tr = tracks()[n], me = D.next = { tr, buf: null }; if (tr === tracks()[D.track]) { me.buf = own.buf; Sound.queue(me.buf); return } unpack(al, tr).then(buf => { if (D.next === me && own.album === al) { me.buf = buf; if (D.run === 'play') Sound.queue(buf) } else freeBuf(buf) }, () => { bad.add(tr); if (D.next === me) D.next = null }) };
+const forgetNext = () => { Sound.unqueue(); if (D.next && D.next.buf !== own.buf) freeBuf(D.next.buf); D.next = null };
+const mixUp = l => { l = [...l]; for (let i = l.length - 1; i > 0; i--) { const k = floor(Math.random() * (i + 1)); [l[i], l[k]] = [l[k], l[i]] } return l };
+const setOrder = () => { if (!own.album) return; const al = own.album, tr = tracks()[D.track]; forgetNext(); own.list = MEM.shuffle ? [tr, ...mixUp(al.tracks.filter(x => x !== tr))] : [...al.tracks]; D.track = max(0, own.list.indexOf(tr)); wake() };
+const setShuffle = on => { Sound.init(); Sound.fx('button'); MEM.shuffle = on; save(); setOrder(); if (D.power) flash(on ? 'SHUFFLE ON' : 'SHUFFLE OFF', on && !isAlb() ? 'FOR ALBUMS AND MIXTAPES' : '', 2) };
+const setRepeat = m => { Sound.init(); Sound.fx('button'); MEM.repeat = m; save(); if (own.album) forgetNext(); if (D.power) flash(['REPEAT OFF', 'REPEAT ALL', 'REPEAT ONE'][m], '', 2) };
 const seekTo = n => { const L = albumLen(), to = min(startOf(n), L), from = startOf(D.track) + own.pos; D.seek = { to, dir: to >= from ? 1 : -1, n: min(n, tracks().length - 1), v: max(20, abs(to - from) / .7), end: n >= tracks().length } };
 const setSong = (n, pos = 0) => { if (n !== D.track || !own.buf) { drop3(); D.track = n } own.pos = pos };
-const playAlbum = (al, n = 0) => {
-  if (own.album === al && isAlb() && D.power && !D.busy && !D.doorOpen && D.src === 'tape') { release('pause'); if (D.run === 'play' && n === D.track && own.pos < 2) return; seekTo(n); const id = D.seek.dir > 0 ? 'ff' : 'rew'; release('play', 'rew', 'ff'); key(id).latched = true; Sound.fx(id); return }
-  return load3(() => { drop3(); Object.assign(own, { kind: 'album', album: al, rec: null, angle: [0, 0] }); D.track = n; own.pos = 0; own.relabel(al.name); own.wind(startOf(n) / albumLen()); D.autoplay = true; if (Sound.ac) openSong() }) };
+const loadArt = async al => { if (al.img || !al.cover) return; try { al.img = await createImageBitmap(al.cover) } catch { } };
+const artOf = al => ({ img: al.img, ink: al.ink });
+const playAlbum = (al, tr, opt = {}) => {
+  if (own.album === al && isAlb() && D.power && !D.busy && !D.doorOpen && D.src === 'tape' && !opt.fresh) { release('pause'); const n = tr ? tracks().indexOf(tr) : 0; if (D.run === 'play' && n === D.track && own.pos < 2) return; seekTo(n); const id = D.seek.dir > 0 ? 'ff' : 'rew'; release('play', 'rew', 'ff'); key(id).latched = true; Sound.fx(id); return }
+  return load3(() => { putAlbum(al, tr || (MEM.shuffle ? al.tracks[floor(Math.random() * al.tracks.length)] : al.tracks[0])); D.autoplay = true; if (Sound.ac) openSong() }) };
+const putAlbum = (al, tr, pos = 0) => { drop3(); Object.assign(own, { kind: 'album', album: al, rec: null, angle: [0, 0], list: MEM.shuffle ? [tr, ...mixUp(al.tracks.filter(x => x !== tr))] : [...al.tracks], art: artOf(al) }); D.track = own.list.indexOf(tr); own.pos = pos; own.relabel(al.name); own.reel = null; own.wind((startOf(D.track) + pos) / albumLen()); if (al.cover && !al.img) loadArt(al).then(() => { if (own.album === al) { own.art = artOf(al); own.relabel(al.name); wake(); shadowDirty = true } }) };
 
 // song names and order from the tags inside the files, when they have them
-const readTag = async f => { const out = { title: '', album: '', no: 0 }; try {
+const readTag = async f => { const out = { title: '', album: '', no: 0, cover: null }; try {
   const hd = new DataView(await f.slice(0, 10).arrayBuffer()); if (hd.byteLength < 10 || hd.getUint32(0) >>> 8 !== 0x494433) return out; const v = hd.getUint8(3), syn = (d, o) => d.getUint8(o) << 21 | d.getUint8(o + 1) << 14 | d.getUint8(o + 2) << 7 | d.getUint8(o + 3);
-  if (v < 3) return out; const d = new DataView(await f.slice(10, 10 + min(syn(hd, 6), 2e6)).arrayBuffer()); let o = 0;
+  if (v < 3) return out; const d = new DataView(await f.slice(10, 10 + min(syn(hd, 6), 8e6)).arrayBuffer()); let o = 0;
   while (o + 10 < d.byteLength) { const id = String.fromCharCode(d.getUint8(o), d.getUint8(o + 1), d.getUint8(o + 2), d.getUint8(o + 3)), n = v === 4 ? syn(d, o + 4) : d.getUint32(o + 4); if (!/^[A-Z0-9]{4}$/.test(id) || n < 1 || o + 10 + n > d.byteLength) break;
-    const k = { TIT2: 'title', TALB: 'album', TRCK: 'no' }[id]; if (k) { const e = d.getUint8(o + 10), s = new TextDecoder(['windows-1252', 'utf-16', 'utf-16be', 'utf-8'][e] || 'utf-8').decode(new Uint8Array(d.buffer, o + 11, n - 1)).replace(/\0+$/, '').trim(); out[k] = k === 'no' ? parseInt(s) || 0 : s } o += 10 + n } } catch { } return out };
+    const k = { TIT2: 'title', TALB: 'album', TRCK: 'no' }[id]; if (k) { const e = d.getUint8(o + 10), s = new TextDecoder(['windows-1252', 'utf-16', 'utf-16be', 'utf-8'][e] || 'utf-8').decode(new Uint8Array(d.buffer, o + 11, n - 1)).replace(/\0+$/, '').trim(); out[k] = k === 'no' ? parseInt(s) || 0 : s } else if (id === 'APIC' && !out.cover) { const u = new Uint8Array(d.buffer, o + 10, n), e = u[0]; let q = 1; while (u[q++]); q++; if (e === 1 || e === 2) { while (q + 1 < n && (u[q] || u[q + 1])) q += 2; q += 2 } else while (q < n && u[q++]); const png = u[q] === 0x89; out.cover = new Blob([u.slice(q)], { type: png ? 'image/png' : 'image/jpeg' }) } o += 10 + n } } catch { } return out };
+const shrink = async blob => { try { const m = await createImageBitmap(blob), k = min(1, 900 / max(m.width, m.height)), cv = document.createElement('canvas'); cv.width = m.width * k; cv.height = m.height * k; cv.getContext('2d').drawImage(m, 0, 0, cv.width, cv.height); return await new Promise(q => cv.toBlob(q, 'image/jpeg', .86)) } catch { return null } }; // keeps covers small
 const lengthOf = f => new Promise(r => { const e = new Audio(), u = URL.createObjectURL(f), end = v => { clearTimeout(q); URL.revokeObjectURL(u); r(v) }, q = setTimeout(() => end(0), 6000); e.preload = 'metadata'; e.onloadedmetadata = () => end(isFinite(e.duration) ? e.duration : 0); e.onerror = () => end(0); e.src = u });
 const importSongs = async files => {
   files = files.filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|ogg|opus|flac|wav|webm)$/i.test(f.name)); if (!files.length) { flash("CAN'T PLAY IT", 'PICK SONG FILES'); return }
   const bare = f => f.name.replace(/\.[^.]+$/, ''), tags = await Promise.all(files.map(readTag)), items = files.map((f, i) => ({ f, ...tags[i] })), numbered = items.every(x => x.no) && new Set(items.map(x => x.no)).size === items.length;
   items.sort((x, y) => numbered ? x.no - y.no : x.f.name.localeCompare(y.f.name, undefined, { numeric: true })); await Promise.all(items.slice(0, 1).map(async x => x.dur = await lengthOf(x.f)));
   const same = items[0].album && items.every(x => x.album === items[0].album), al = { id: Date.now(), kind: 'album', name: items.length === 1 ? items[0].title || bare(items[0].f) : same ? items[0].album : 'Album ' + (1 + DB.list.filter(x => x.kind === 'album').length), files: items.map(x => x.f), tracks: items.map(x => ({ name: x.title || bare(x.f), dur: x.dur || x.f.size / 24000 })) };
-  DB.list.unshift(al); playAlbum(al);
+  const pic = items.find(x => x.cover)?.cover; if (pic) { al.cover = await shrink(pic); await loadArt(al) } else al.ink = INKS[DB.list.length % INKS.length];
+  DB.list.unshift(al); playAlbum(al, null, { fresh: true });
   // the first song is already on its way; measure and store the rest behind it
-  for (let i = 1; i < items.length; i++) { const s = await lengthOf(items[i].f); if (s && !(own.album === al && D.track >= i && own.buf)) al.tracks[i].dur = s }
+  for (let i = 1; i < items.length; i++) { const s = await lengthOf(items[i].f); if (s && !(own.album === al && tracks()[D.track] === al.tracks[i])) al.tracks[i].dur = s }
   try { if ((await DB.run('readonly', s => s.count())) === null) throw 0; for (let i = 0; i < items.length; i++) { if (!DB.list.includes(al)) break; await DB.run('readwrite', s => s.put(items[i].f, [al.id, i]), 'tracks') } if (DB.list.includes(al)) { if (!await DB.put(al)) throw 0; al.kept = true; if (!D.jam) flash('SAVED', al.name.toUpperCase()) } else await DB.del(al) }
   catch { al.kept = false; try { await DB.run('readwrite', s => s.delete(IDBKeyRange.bound([al.id, 0], [al.id, 1e6])), 'tracks') } catch { } flash('NOT SAVED', 'PLAYS NOW, BUT NO ROOM TO KEEP IT', 7) } };
-const loadRec = r => load3(async () => { drop3(); own.album = null; own.kind = 'rec'; own.rec = r; own.pos = 0; own.buf = null; own.relabel(r.name); D.loading = true; D.autoplay = true; try { own.buf = await Sound.decode(r.blob) } catch { flash("CAN'T PLAY IT") } D.loading = false });
+const loadRec = r => load3(async () => { drop3(); own.album = own.art = null; own.list = []; own.kind = 'rec'; own.rec = r; own.pos = 0; own.buf = null; own.relabel(r.name); D.loading = true; D.autoplay = true; try { own.buf = await Sound.decode(r.blob) } catch { flash("CAN'T PLAY IT") } D.loading = false });
 const picker = $('file');
 picker.onchange = () => { if (!picker.files.length) return; Sound.init(); const f = [...picker.files]; picker.value = ''; closeDrawer(); importSongs(f) };
 
@@ -618,16 +670,48 @@ const showDrawer = () => {
   $('dt').textContent = 'Your tapes'; din.replaceChildren(
     el('button', { className: 'big', onclick: () => { closeDrawer(); press('rec'); setTimeout(lift, 150) } }, 'Record on a blank tape', el('small', {}, D.power ? 'Uses your microphone' : 'Switch the power on first')),
     el('button', { className: 'big', onclick: () => { Sound.init(); picker.click() } }, 'Add an album or songs', el('small', {}, 'Pick as many files as you like. Kept in the app, never uploaded')),
+    ...(DB.list.some(x => x.kind === 'album') ? [el('button', { className: 'big', onclick: () => mixSheet() }, 'Make a mixtape', el('small', {}, 'Pick songs from your albums'))] : []),
     DB.list.length ? el('ul', { className: 'recs' }, ...DB.list.map(r => { const del = el('button', { className: 's' }, 'Delete'); del.onclick = async () => { if (del.textContent === 'Delete') { del.textContent = 'Tap again to delete'; return } if (own.rec === r || own.album === r) { if (D.cur === 3) autoStop(); D.seek = null; blank() } await DB.del(r); showDrawer() };
-      const alb = r.kind === 'album', list = alb && el('ol', { hidden: true }, ...r.tracks.map((t, i) => el('li', {}, el('button', { onclick: () => { Sound.init(); closeDrawer(); playAlbum(r, i) } }, el('span', {}, t.name), el('span', {}, mmss(t.dur)))))), songs = alb && el('button', { className: 's' }, 'Songs'); if (alb) { songs.setAttribute('aria-expanded', 'false'); songs.onclick = () => { list.hidden = !list.hidden; songs.setAttribute('aria-expanded', String(!list.hidden)) } }
-      return el('li', {}, el('button', { className: 't', onclick: () => { Sound.init(); closeDrawer(); alb ? playAlbum(r) : loadRec(r) } }, el('b', {}, r.name), el('span', {}, alb ? r.tracks.length + (r.tracks.length > 1 ? ' songs' : ' song') : mmss(r.dur))), ...(alb ? [songs] : []), el('button', { className: 's', onclick: () => nameTape(r) }, 'Rename'), ...(alb ? [] : [el('button', { className: 's', onclick: () => saveOut(r) }, 'Save a copy')]), del, ...(alb ? [list] : [])) }))
+      const alb = r.kind === 'album', list = alb && el('ol', { hidden: true }, ...r.tracks.map((t, i) => el('li', {}, el('button', { onclick: () => { Sound.init(); closeDrawer(); playAlbum(r, t) } }, el('span', {}, t.name), el('span', {}, mmss(t.dur)))))), songs = alb && el('button', { className: 's' }, 'Songs'); if (alb) { songs.setAttribute('aria-expanded', 'false'); songs.onclick = () => { list.hidden = !list.hidden; songs.setAttribute('aria-expanded', String(!list.hidden)) } }
+      return el('li', {}, el('button', { className: 't', onclick: () => { Sound.init(); closeDrawer(); alb ? playAlbum(r) : loadRec(r) } }, ...(r.cover ? [thumb(r)] : []), el('b', {}, r.name), el('span', {}, alb ? r.tracks.length + (r.tracks.length > 1 ? ' songs' : ' song') : mmss(r.dur))), ...(alb ? [songs] : []), ...(r.mix ? [el('button', { className: 's', onclick: () => mixSheet(r) }, 'Edit')] : []), el('button', { className: 's', onclick: () => nameTape(r) }, 'Rename'), ...(alb ? [] : [el('button', { className: 's', onclick: () => saveOut(r) }, 'Save a copy')]), del, ...(alb ? [list] : [])) }))
       : el('p', { className: 'empty' }, 'Nothing here yet.'));
   if (!drawer.open) drawer.showModal();
 };
+const thumb = r => { const u = URL.createObjectURL(r.cover), i = el('img', { src: u, alt: '' }); i.onload = i.onerror = () => URL.revokeObjectURL(u); return i };
+// mixtapes: tap songs in the order you want them
+const mixSheet = mix => {
+  const pickd = mix ? mix.tracks.map(t => ({ name: t.name, dur: t.dur, from: refOf(mix, t) })) : [], same = (x, f) => x.from.id === f.id && x.from.n === f.n, rows = []; let ink = mix?.ink || INKS[2];
+  const inp = el('input', { value: mix?.name || 'Mixtape ' + (1 + DB.list.filter(x => x.mix).length), maxLength: 40 }); inp.setAttribute('aria-label', 'Mixtape name');
+  const total = el('span'), make = el('button', { className: 'big' }), paint = () => { for (const [b, f, num] of rows) { const k = pickd.findIndex(x => same(x, f)); num.textContent = k < 0 ? '' : k + 1; b.setAttribute('aria-pressed', String(k >= 0)) } const s = pickd.reduce((q, x) => q + x.dur, 0); make.replaceChildren(mix ? 'Save the mixtape' : 'Put it on tape', el('small', {}, pickd.length ? pickd.length + (pickd.length > 1 ? ' songs, ' : ' song, ') + mmss(s) : 'Pick at least one song')); make.disabled = !pickd.length };
+  const add = (label, items) => [el('h3', {}, label), ...items.map(({ name, dur, from }) => { const num = el('i'), b = el('button', { className: 'pick' }, num, el('span', {}, name), el('span', {}, mmss(dur))); b.onclick = () => { const k = pickd.findIndex(x => same(x, from)); k < 0 ? pickd.push({ name, dur, from }) : pickd.splice(k, 1); paint() }; rows.push([b, from, num]); return b })];
+  const lists = DB.list.filter(x => x.kind === 'album' && !x.mix).flatMap(x => add(x.name, x.tracks.map((t, n) => ({ name: t.name, dur: t.dur, from: { id: x.id, n } })))); const loose = pickd.filter(p => !rows.some(q => same(p, q[1]))); if (loose.length) lists.push(...add('Only on this tape', [...loose]));
+  const colors = el('div', { className: 'inks' }, ...INKS.map(k => { const b = el('button'); b.style.background = k; b.setAttribute('aria-label', 'Label colour'); b.setAttribute('aria-pressed', String(k === ink)); b.onclick = () => { ink = k; for (const q of colors.children) q.setAttribute('aria-pressed', String(q === b)) }; return b }));
+  make.onclick = async () => { const al = mix || { id: Date.now(), kind: 'album', mix: true }; const list = pickd.map(x => ({ name: x.name, dur: x.dur, from: x.from })); Object.assign(al, { name: inp.value.trim() || 'Mixtape', ink, tracks: list }); if (mix && own.album === mix) { if (D.cur === 3) autoStop(); drop3(); own.album = null } Sound.init(); closeDrawer(); al.kept = await DB.put(al); playAlbum(al, null, { fresh: true }) };
+  $('dt').textContent = mix ? 'Edit mixtape' : 'New mixtape'; din.replaceChildren(inp, colors, ...lists, el('div', { className: 'stick' }, make)); paint(); din.scrollTop = 0; if (!drawer.open) drawer.showModal() };
+// setup: finish, backup
+const showSetup = () => {
+  const skins = el('div', { className: 'skins' }, ...Object.entries(SKINS).map(([id, s]) => { const chip = el('i'); chip.style.background = s.chip; const b = el('button', {}, chip, s.name); b.setAttribute('aria-pressed', String(MEM.skin === id)); b.onclick = () => { setSkin(id); for (const q of skins.children) q.setAttribute('aria-pressed', String(q === b)) }; return b }));
+  const note = el('p', { className: 'empty' }, DB.list.length ? 'Your albums, mixtapes, recordings and settings in one file.' : 'Nothing to back up yet, but you can restore a file.'); note.setAttribute('role', 'status');
+  const out = el('button', { className: 'big', onclick: async () => { out.disabled = true; note.textContent = 'Packing...'; try { note.textContent = await exportAll() } catch { note.textContent = 'Could not make the backup.' } out.disabled = false } }, 'Save a backup file'), inn = el('button', { className: 'big', onclick: () => $('restore').click() }, 'Restore from a backup'); out.disabled = !DB.list.length;
+  $('restore').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; note.textContent = 'Restoring...'; try { note.textContent = await importAll(f) } catch (x) { note.textContent = x.message === 'format' ? "That isn't a Tape Deck backup." : 'Not everything fit. Free up some space and try again.' } };
+  $('dt').textContent = 'Setup'; din.replaceChildren(el('h3', {}, 'Finish'), skins, el('h3', {}, 'Backup'), out, inn, note); din.scrollTop = 0; if (!drawer.open) drawer.showModal() };
+const setSkin = id => { MEM.skin = id; save(); applySkin(id); document.body.dataset.skin = id; size(); wake() };
+// backup file: "TDK1", header length, JSON header, then every sound back to back
+const exportAll = async () => { const parts = [], recs = []; let skipped = 0; const put = blob => { parts.push(blob); return blob.size };
+  for (const x of DB.list) { const { files, img, kept, blob, cover, tracks: tr, ...m } = x, o = { ...m }; if (blob) { o.blobType = blob.type; o.blobSize = put(blob) } if (cover) o.coverSize = put(cover); if (tr) { o.tracks = []; for (let n = 0; n < tr.length; n++) { const t = { ...tr[n] }; if (!t.from || t.from.id === x.id) { const q = await songBlob(x, tr[n]); if (q) { t.size = put(q); t.type = q.type } else skipped++ } o.tracks.push(t) } } recs.push(o) }
+  const head = new TextEncoder().encode(JSON.stringify({ v: 1, recs, mem: MEM })), len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, head.length); const file = new Blob(['TDK1', len, head, ...parts], { type: 'application/octet-stream' }), d = new Date(), u = URL.createObjectURL(file), lk = el('a', { href: u, download: `tape-deck-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.tapes` });
+  document.body.append(lk); lk.click(); lk.remove(); setTimeout(() => URL.revokeObjectURL(u), 300000); return `Saved to your downloads, ${max(1, Math.round(file.size / 1e6))} MB.` + (skipped ? ` ${skipped} missing songs were left out.` : '') };
+const importAll = async f => { if (await f.slice(0, 4).text() !== 'TDK1') throw Error('format'); const n = new DataView(await f.slice(4, 8).arrayBuffer()).getUint32(0); let head, o = 8 + n; try { head = JSON.parse(await f.slice(8, o).text()) } catch { throw Error('format') } let added = 0;
+  const take = (size, type) => { const x = f.slice(o, o + size, type || ''); o += size; return x };
+  for (const { blobSize, blobType, coverSize, ...x } of head.recs) { const have = DB.list.some(q => q.id === x.id); if (blobSize != null) x.blob = take(blobSize, blobType); if (coverSize != null) x.cover = take(coverSize, 'image/jpeg');
+    if (x.tracks) for (let k = 0; k < x.tracks.length; k++) { const t = x.tracks[k], { size: z, type } = t; delete t.size; delete t.type; if (z != null) { const q = take(z, type); if (!have) await DB.run('readwrite', s => s.put(new Blob([q], { type }), [x.id, t.from ? t.from.n : k]), 'tracks') } }
+    if (have) continue; for (const k of ['blob', 'cover']) if (x[k]) x[k] = new Blob([await x[k].arrayBuffer()], { type: x[k].type }); if (!await DB.put(x)) throw Error('space'); added++ }
+  DB.list.sort((p, q) => q.id - p.id); if (head.mem?.presets && MEM.presets.every(p => p == null)) { MEM.presets = head.mem.presets; save() } return added ? `Restored ${added} ${added > 1 ? 'tapes' : 'tape'}.` : 'Everything in that file is already here.' };
 const nameTape = (r, fresh) => {
   $('dt').textContent = fresh ? 'Name this tape' : 'Rename tape'; const inp = el('input', { value: r.name, maxLength: 40, enterKeyHint: 'done' }); inp.setAttribute('aria-label', 'Tape name');
   const done = () => { r.name = inp.value.trim() || r.name; if (r.kind !== 'album' || r.kept !== false && (r.kept || !r.files)) DB.put(r); if (own.rec === r || own.album === r) { own.relabel(r.name); wake() } fresh ? closeDrawer() : showDrawer() };
   inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done() } }; din.replaceChildren(inp, el('button', { className: 'big', onclick: done }, 'Write it on the label'));
+  if (r.kind === 'album' && !r.cover) { const row = el('div', { className: 'inks' }, ...INKS.map(k => { const b = el('button'); b.style.background = k; b.setAttribute('aria-label', 'Label colour'); b.setAttribute('aria-pressed', String(k === r.ink)); b.onclick = () => { r.ink = k; if (own.album === r) own.art = artOf(r); for (const q of row.children) q.setAttribute('aria-pressed', String(q === b)) }; return b })); inp.after(row) }
   if (r.kept === false) din.append(el('p', { className: 'empty' }, "This browser won't store it. It will be gone when you close the page.")); if (!drawer.open) drawer.showModal(); inp.focus(); inp.select();
 };
 const saveOut = async r => { const ext = /mp4/.test(r.blob.type) ? 'm4a' : /ogg/.test(r.blob.type) ? 'ogg' : 'webm', f = new File([r.blob], r.name.replace(/[^\p{L}\p{N} ._-]/gu, '') + '.' + ext, { type: r.blob.type }); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return } catch (e) { if (e.name === 'AbortError') return } } const a = el('a', { href: URL.createObjectURL(f), download: f.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000) };
@@ -646,6 +730,29 @@ const unjam = async () => { const j = D.jam; if (!j || j.stage !== 'wind') retur
 const crank = turns => { const j = D.jam; if (!j || j.stage !== 'wind') return; const a = floor(j.done * 10); j.done = min(j.need, j.done + abs(turns)); if (floor(j.done * 10) !== a) { Sound.fx('ratchet'); navigator.vibrate?.(4) } wake(2); if (j.done >= j.need) unjam() };
 const jamStep = dt => { const j = D.jam; if (!j) return; j.outV += (46 * (j.goal - j.out) - 12.5 * j.outV) * dt; j.out += j.outV * dt; j.shown += (j.done - j.shown) * (1 - exp(-dt * 10)); j.slack += (j.goal * (1 - j.shown / j.need) - j.slack) * (1 - exp(-dt * 5)); if (ribbon.visible) shapeRibbon(j.slack); pencil.rotation.z = -j.shown * TAU; if (j.stage === 'wind' || j.stage === 'back') { j.t.reels[1].r.rotation.z = j.t.angle[1] - j.shown * TAU; j.t.reels[0].r.rotation.z = j.t.angle[0] - j.shown * TAU * .5 } wake(.5); shadowDirty = true };
 
+// ---------- battery saver ----------
+let batteryLow = false; navigator.getBattery?.().then(q => { const f = () => { batteryLow = q.level <= .2 && !q.charging; wake() }; q.onlevelchange = q.onchargingchange = f; f() }).catch(() => { });
+const ecoOn = () => MEM.eco || batteryLow, setEco = on => { Sound.init(); Sound.fx('button'); MEM.eco = on; save(); wake(); if (D.power) flash(on ? 'ECO ON' : batteryLow ? 'ECO AUTO' : 'ECO OFF', on ? 'SAVES BATTERY' : batteryLow ? 'YOUR BATTERY IS LOW' : '', 2) };
+
+// ---------- lock screen, earphone buttons, and staying alive with the screen off ----------
+const quiet = (() => { const n = 8000 * 12, d = new DataView(new ArrayBuffer(44 + n)), w = (o, s) => [...s].forEach((x, i) => d.setUint8(o + i, x.charCodeAt(0))); w(0, 'RIFF'); d.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); w(36, 'data'); d.setUint32(40, n, true); for (let i = 0; i < n; i++) d.setUint8(44 + i, 128); const q = new Audio(URL.createObjectURL(new Blob([d.buffer], { type: 'audio/wav' }))); q.loop = true; return q })(); // a silent track, so the phone treats the deck as a music player
+const nudge = () => { if (document.hidden) for (let i = 0; i < 16; i++) step(.05) }, tapKey = id => { press(id); setTimeout(() => { lift(); nudge() }, 140); nudge() };
+const remote = { play() { Sound.resume(); if (!D.power) setPower(true); if (D.src === 'fm') return; if (key('pause').latched && key('play').latched) tapKey('pause'); else if (D.run !== 'play') tapKey('play') }, pause() { if (D.src !== 'tape') { D.power && setPower(false); return } if (D.run === 'play') tapKey('pause') }, stop() { D.src === 'tape' ? tapKey('stop') : setPower(false) }, nexttrack() { D.src === 'fm' ? hop(1) : tapKey('ff') }, previoustrack() { D.src === 'fm' ? hop(-1) : tapKey('rew') } };
+let mediaWas = '', mediaT = 0; const media = () => { const ms = navigator.mediaSession; if (!ms || !Sound.ac) return;
+  const t = D.cur !== null ? tapes[D.cur] : null, fm = D.src === 'fm' && D.power, on = fm || D.src === 'line' || D.run === 'play' || D.run === 'ff' || D.run === 'rew', held = !on && D.power && key('pause').latched && key('play').latched, s = fm && station(D.freq), alb = isAlb();
+  const title = fm ? s.n : D.src === 'line' ? 'Line in' : alb ? tracks()[D.track]?.name : t?.name || 'Tape Deck', album = fm ? 'FM ' + D.freq.toFixed(1) : alb ? own.album.name : t && t.i < 3 ? 'Side ' + t.side : '', sig = [title, album, on, held, alb || fm].join('|');
+  if (sig !== mediaWas) { mediaWas = sig; mediaT = 0; if (on) quiet.play().catch(() => { mediaWas = '' }); else quiet.pause();
+    try { const cov = alb && own.album.cover, art = cov ? [{ src: own.album.coverUrl ||= URL.createObjectURL(cov), sizes: '900x900', type: 'image/jpeg' }] : [{ src: new URL('icons/icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }]; ms.metadata = new MediaMetadata({ title, artist: 'Tape Deck', album, artwork: art }); ms.playbackState = on ? 'playing' : held ? 'paused' : 'none'; for (const k in remote) { try { ms.setActionHandler(k, (k === 'nexttrack' || k === 'previoustrack') && !(alb || fm) ? null : remote[k]) } catch { } } } catch { } }
+  if (on && !fm && t?.buf && T > mediaT) { mediaT = T + 5; try { ms.setPositionState({ duration: t.buf.duration, position: clamp(t.pos, 0, t.buf.duration), playbackRate: 1 }) } catch { } } else if (fm && !mediaT) { mediaT = 1e9; try { ms.setPositionState() } catch { } } };
+
+// ---------- picks up where you left off ----------
+const spot = () => { const o = own, last = { src: D.src === 'fm' ? 'fm' : 'tape', cur: D.cur ?? 0, sides: tapes.slice(0, 3).map(t => [t.side, +t.pos.toFixed(1)]) }; if (last.cur === 3) { if (o.kind === 'album' && o.album && tracks()[D.track]) Object.assign(last, { id: o.album.id, n: o.album.tracks.indexOf(tracks()[D.track]), pos: o.pos, name: o.name }); else if (o.kind === 'rec' && o.rec) Object.assign(last, { id: o.rec.id, pos: o.pos, name: o.name }); else last.cur = 0 } return last };
+const saveSpot = () => { if (D.ready && !D.busy && !D.jam && !D.rec) { MEM.last = spot(); saveNow() } };
+const restore = async () => { const l = MEM.last; if (l) { l.sides?.forEach(([s, p], i) => { const t = tapes[i]; if (s === 'B') t.side = 'B'; t.pos = clamp(p || 0, 0, songLen(t)); t.relabel(SONGS[i][t.side][0]); t.wind(t.pos / songLen(t)) }); if (l.src === 'fm') D.src = 'fm';
+    const seat = i => { tapes[0].seat = 'rack'; tapes[i].seat = 'door'; D.cur = i; shadowDirty = true }; if (l.cur > 0 && l.cur < 3) seat(l.cur);
+    if (l.cur === 3) { await DB.loaded; const x = DB.list.find(q => q.id === l.id); if (x?.tracks && x.tracks[l.n]) { await loadArt(x); putAlbum(x, x.tracks[l.n], l.pos || 0); seat(3) } else if (x?.blob) { own.kind = 'rec'; own.rec = x; own.relabel(x.name); own.pos = l.pos || 0; seat(3); Sound.decode(x.blob).then(q => { if (own.rec === x && !own.buf) own.buf = q; wake() }, () => blank()) } } } D.ready = true; wake() };
+addEventListener('pagehide', saveSpot); document.addEventListener('visibilitychange', () => { if (document.hidden) saveSpot(); else { Sound.resume(); shadowDirty = true; wake(2) } });
+
 // ---------- transport: what the levers, door and motor add up to ----------
 const setRun = want => {
   const t = tapes[D.cur ?? 0];
@@ -657,8 +764,9 @@ const setRun = want => {
   if (want === 'play' || want === 'rec') D.started = false;
 };
 const ended = queued => { const t = tapes[D.cur]; if (!t) return;
-  if (isAlb() && tracks()[D.track + 1]) { // on to the next song, already rolling if it was ready in time
-    const nx = D.next, old = own.buf; D.next = null; D.track++; own.pos = 0; own.buf = nx?.buf || null; if (old?.url) URL.revokeObjectURL(old.url); if (!queued) { if (own.buf) Sound.start(own.buf, 0, ended, true); else D.run = null } wake(); return }
+  if (isAlb()) { const k = D.next ? tracks().indexOf(D.next.tr) : nextSong(); if (k >= 0) { // on to the next song, already rolling if it was ready in time
+    const nx = D.next, old = own.buf, same = k === D.track; D.next = null; D.track = k; own.pos = 0; own.buf = same ? old : nx?.buf || null; if (!same) freeBuf(old); if (!queued) { if (own.buf) Sound.start(own.buf, 0, ended, true); else D.run = null } wake(); return } }
+  else if (MEM.repeat && t.buf) { t.pos = 0; Sound.start(t.buf, 0, ended, true); wake(); return }
   t.pos = t.buf ? t.buf.duration : 0; D.run = null; autoStop() };
 const transport = dt => {
   const t = D.cur !== null ? tapes[D.cur] : null, ready = t && tapeIn() && !t.flip && D.doorA < .02 && !D.doorOpen, b = t && Sound.ac ? buffer(t) : null;
@@ -669,7 +777,7 @@ const transport = dt => {
   if (alb && on && lat === 'play' && !D.seek && !key('pause').latched && D.run !== 'play' && P >= L - .2) D.auto = true;
   if (alb && !b && on && lat === 'play' && !D.loading && !D.auto) openSong();
   let want = !on ? null : lat === 'rec' ? (D.rec && !key('pause').latched ? 'rec' : null) : b || alb && lat !== 'play' ? (lat === 'play' ? (key('pause').latched ? null : 'play') : lat) : null;
-  if (on && !alb && lat !== 'rec' && t.i === 3 && !t.buf && !D.loading && !D.busy) { autoStop(); flash('BLANK TAPE', 'PRESS REC TO USE IT') }
+  if (on && !alb && lat !== 'rec' && t.i === 3 && t.kind !== 'rec' && !t.buf && !D.loading && !D.busy) { autoStop(); flash('BLANK TAPE', 'PRESS REC TO USE IT') }
   // PLAY at the end of a tape rewinds it first, then plays
   // (a freshly turned side is also taken back to its start)
   if (t?.cue && (want === 'rew' || want === 'ff')) t.cue = false; if (want === 'play' && D.run !== 'play' && (t.cue || last && t.pos >= b.duration - .03)) { t.cue = false; D.auto = true } if (want !== 'play' && !(D.auto && alb && lat === 'play') || P <= 0) D.auto = false; const back = D.auto; if (back && on && lat === 'play') want = 'rew';
@@ -690,10 +798,11 @@ const transport = dt => {
       if (t.i < 3) { const k = wearKey(t); MEM.wear[k] = (MEM.wear[k] || 0) + dt; D.playT += dt; if (D.playT > (D.wearSaved || 0) + 10) { D.wearSaved = D.playT; save() } if (D.playT > 150 && Math.random() < dt * (.0005 + wearOf(t) * .0012)) chew() } }
     else if (D.speed && alb) { let q = clamp(P + D.speed * dt, 0, L), n = 0; while (n < tracks().length - 1 && q >= tracks()[n].dur) q -= tracks()[n++].dur; setSong(n, q) }
     else if (D.speed) t.pos = clamp(t.pos + D.speed * dt, 0, t.buf.duration);
-    t.wind(alb ? clamp((startOf(D.track) + t.pos) / albumLen()) : t.pos / (t.i === 3 ? max(120, t.buf ? t.buf.duration : t.pos * 1.05) : t.buf.duration));
+    const full = alb ? clamp((startOf(D.track) + t.pos) / albumLen()) : t.pos / (t.i === 3 ? max(120, t.buf ? t.buf.duration : t.pos * 1.05) : t.buf.duration); t.reel = t.reel == null || !rolling || abs(full - t.reel) < .004 ? full : t.reel + (full - t.reel) * (1 - exp(-dt * 4)); t.wind(t.reel); // reels sweep, never jump
     if (D.speed) { const vis = clamp(D.speed, -16, 16), lin = 3.6 * vis * dt; t.angle[0] -= lin / t.rL; t.angle[1] -= lin / t.rR; t.reels.forEach((r, i) => { r.r.rotation.z = t.angle[i]; const w = abs(3.6 * vis / (i ? t.rR : t.rL)); r.bl.material.opacity = clamp((w - 14) / 18) * .72 });
       D.count += 3.6 * D.speed * dt / t.rR / TAU; spindles.forEach((s, i) => s.rotation.z = t.angle[i]) } else t.reels.forEach(r => r.bl.material.opacity = 0);
   }
+  if (SK.clear && D.capV > .002) guts.forEach(g => g.g.rotation.z += g.ratio * D.capV * (1.6 + min(14, abs(D.speed)) * .5) * dt);
   if (D.capV > .002) { capstans.forEach(c => c.rotation.z -= D.capV * 38 * dt); if (D.pinch.x > .9) pinch.forEach(p => p.r.rotation.z += D.capV * 9 * dt); wake(.4) }
   if (D.run || D.speed) wake(.6);
 };
@@ -762,8 +871,9 @@ const signals = dt => {
   // lamps
   ledM.emissiveIntensity = LAMPS.led.v * .85; ledGlow.material.opacity = LAMPS.led.v * .5; bayLight.intensity = LAMPS.bay.v * 16;
   const n = D.nightV += ((D.night ? 1 : 0) - D.nightV) * (1 - exp(-dt / .45)); if (abs(D.night - n) > .003) { wake(.4) } else D.nightV = +D.night;
-  const button = (b, on, k) => { b.lamp += (on - b.lamp) * (1 - exp(-dt / .09)); if (abs(on - b.lamp) > .01) wake(.3); const ml = b.lamp * k; b.m.emissiveIntensity = ml * 1.9 + n * .1 * LAMPS.mode.v; b.glow.material.opacity = ml * .4; b.g.position.z = -.13 * spring(b, b.held ? 1.2 : on ? 1 : 0, 42, .5, dt) };
-  modeBtns.forEach(b => button(b, +(Sound.mode === b.id), LAMPS.mode.v)); srcBtns.forEach(b => button(b, +(D.src === b.id), LAMPS.mode.v)); button(nightBtn, +D.night, max(LAMPS.mode.v, .5)); button(sleepBtn, +(D.sleep > 0), LAMPS.mode.v);
+  const button = (b, on, k, down = on) => { b.lamp += (on - b.lamp) * (1 - exp(-dt / .09)); if (abs(on - b.lamp) > .01) wake(.3); const ml = b.lamp * k; b.m.emissiveIntensity = ml * 1.9 + n * .1 * LAMPS.mode.v; b.glow.material.opacity = ml * .4; b.g.position.z = -.13 * spring(b, b.held ? 1.2 : down ? 1 : 0, 42, .5, dt) };
+  modeBtns.forEach(b => button(b, +(Sound.mode === b.id), LAMPS.mode.v)); srcBtns.forEach(b => button(b, +(D.src === b.id), LAMPS.mode.v)); const state = { shuffle: MEM.shuffle, repeat: MEM.repeat, eco: ecoOn(), night: D.night, sleep: D.sleep > 0, setup: false }; utilBtns.forEach(b => button(b, b.id === 'repeat' ? [0, 1, .5 + .5 * (T % 1.2 < .6)][MEM.repeat] : +state[b.id], b.id === 'night' ? max(LAMPS.mode.v, .5) : LAMPS.mode.v, +!!state[b.id])); if (MEM.repeat === 2 && D.power && D.run) wake(.4);
+  presetBtns.forEach(b => { const on = D.src === 'fm' && MEM.presets[b.i] != null && abs(MEM.presets[b.i] - D.freq) < .02; button(b, +on, LAMPS.mode.v); b.m.emissiveIntensity = n * .8 * (.12 + .88 * LAMPS.mode.v); b.dot.color.setRGB(.16 + b.lamp * LAMPS.mode.v * .84, .08 + b.lamp * LAMPS.mode.v * .6, .03 + b.lamp * LAMPS.mode.v * .25) });
   const dl = LAMPS.dial.v * (D.src === 'fm' ? 1 : .42), DL = .07 + dl * .98; dialM.color.setRGB(DL, DL * mix(.62, .97, dl), DL * mix(.36, .9, dl));
   // night: the room goes dark, the lamps and lettering carry it
   if (n !== D.nightSet) { D.nightSet = n; scene.environmentIntensity = mix(.82, .075, n); sun.intensity = mix(2, .05, n); windowLight.opacity = 1 - n; shadowDirty = true }
@@ -785,7 +895,7 @@ const bake = (root, moving) => {
   for (const list of sets.values()) { if (list.length < 2) continue;
     const g = list.map(m => { const n = new THREE.BufferGeometry(), s = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry; for (const a of ['position', 'normal', 'uv']) n.setAttribute(a, s.attributes[a].clone()); return n.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)) });
     const m = mesh(mergeGeometries(g), list[0].material, root, 0, 0, 0, list[0].castShadow, list[0].receiveShadow); list.forEach(o => o.removeFromParent()) } };
-const lampBtns = [...srcBtns, nightBtn, sleepBtn], movers = [door, bat, bridge, knobTurn, bassKnob.turn, trebleKnob.turn, tuneNeedle, wheel, ...lampBtns.map(b => b.g), resetCap, ...spindles, ...capstans, ...pinch.map(p => p.arm), ...vus.flatMap(v => [v.n, v.sh]), ...drums, ...modeBtns.map(b => b.g), ...keys.map(k => k.p), ...speakers.flatMap(s => [s.cone, s.sur]), ...tapes.map(t => t.g)];
+const lampBtns = [...srcBtns, ...utilBtns, ...presetBtns], movers = [door, bat, bridge, knobTurn, bassKnob.turn, trebleKnob.turn, tuneNeedle, wheel, ...lampBtns.map(b => b.g), resetCap, ...spindles, ...capstans, ...pinch.map(p => p.arm), ...vus.flatMap(v => [v.n, v.sh]), ...drums, ...modeBtns.map(b => b.g), ...keys.map(k => k.p), ...speakers.flatMap(s => [s.cone, s.sur]), ...tapes.map(t => t.g)];
 Object.values(SEC).forEach(s => bake(s, movers)); bake(pencilIn, []); lampBtns.concat(modeBtns).forEach(b => bake(b.g, [])); [door, bat, bridge, knobTurn, ...spindles, ...capstans].forEach(o => bake(o, [])); pinch.forEach(p => { bake(p.arm, [p.r]); bake(p.r, []) }); tapes.forEach(t => { bake(t.g, t.reels.map(r => r.r)); t.reels.forEach(r => bake(r.r, [r.pk])) });
 
 // ---------- pointer ----------
@@ -797,7 +907,9 @@ hit('ctrl', 2.2, 2.1, .8, 3.02, -.45, .4, { knob: true });
 hit('ctrl', 1.1, .95, .5, .98, .12, .2, { tone: 'bass' }); hit('ctrl', 1.1, .95, .5, .98, -.86, .2, { tone: 'treble' });
 const btnHit = (sec, b, w, x, y, fn) => hit(sec, w, .85, .5, x, y, .1, { down: () => { b.held = true; fn() }, up: () => { b.held = false; wake() } });
 srcBtns.forEach((b, i) => btnHit('ctrl', b, LINE ? .71 : 1.05, SRC[i][2], .16, () => { if (b.id === 'line') return openLine(); setSource(b.id); if (!D.power) Sound.fx('button') }));
-btnHit('util', nightBtn, 1.28, -.66, 0, () => setNight(!D.night)); btnHit('util', sleepBtn, 1.28, .66, 0, nextSleep);
+const ACT = { shuffle: () => setShuffle(!MEM.shuffle), repeat: () => setRepeat((MEM.repeat + 1) % 3), eco: () => setEco(!MEM.eco), night: () => setNight(!D.night), sleep: nextSleep };
+utilBtns.forEach((b, i) => { const [, , x, y] = UTIL[i], o = { up: () => { b.held = false; wake() } }; if (b.id === 'setup') { o.down = () => { b.held = true; Sound.init(); Sound.fx('button') }; o.tap = () => showSetup() } else o.down = () => { b.held = true; ACT[b.id]() }; hit('util', .96, .76, .5, x, y - .07, .1, o) });
+presetBtns.forEach(b => { let q = 0; hit('tune', 1.72, .56, .5, (b.i - 2) * 1.72, -.78, .1, { down: () => { b.held = true; Sound.fx('button'); b.kept = false; clearTimeout(q); q = setTimeout(() => { b.kept = true; keepPreset(b.i) }, 650) }, up: ok => { b.held = false; clearTimeout(q); if (!b.kept && ok) preset(b.i); wake() } }) });
 hit('tune', 7.5, .98, .4, -.64, 0, 0, { dial: 1 }); hit('tune', 1.3, .98, .4, 3.86, 0, .1, { wheel: 1 });
 RACK.forEach((y, i) => hit('rack', 8.6, .73, .4, 0, y, 0, { tap: () => pickTape(i) }));
 const doorHit = hit('bay', 8.8, 6.1, .2, 0, BAY[1], .1, { tap: () => { if (!D.busy) { if (!D.doorOpen) press('eject'), setTimeout(lift, 130); else if (D.cur !== null) flip(); else toggleDoor(false) } } });
@@ -817,7 +929,7 @@ addEventListener('pointermove', e => {
   if (o?.knob) return setVolume(D.volume + turn(g, e, at('ctrl', 3.02, -.45, .6)) / (1.5 * PI)); if (o?.jam) return crank(turn(g, e, hub()) / TAU);
   if (o?.tone) { g.v = clamp((g.v ?? MEM[o.tone]) + (dx - dy) / 150); return setTone(o.tone, g.v) } if (o?.dial) return dialTo(e); if (o?.wheel) return setFreq(D.freq + (dx - dy) * .018);
   if (!o?.down && g.moved) { const m = LAY.wide ? .24 : .42; look.tx = clamp((e.clientX - g.x) / innerWidth * 1.1, -m, m); look.ty = clamp((e.clientY - g.y) / innerHeight * .8, -.22, .22); wake() } });
-const drop = tap => e => { if (!grab) return; const g = grab; grab = null; g.o?.up?.(); if (tap) { Sound.resume(); Sound.fmUnlock(); if (g.o?.dial || g.o?.wheel) settle(); if (g.o?.jam && !g.moved) crank(.35); if (g.o?.tap && !g.moved) g.o.tap() } look.tx = look.ty = 0; wake() };
+const drop = tap => e => { if (!grab) return; const g = grab; grab = null; g.o?.up?.(tap); if (tap) { Sound.resume(); Sound.fmUnlock(); if (g.o?.dial || g.o?.wheel) settle(); if (g.o?.jam && !g.moved) crank(.35); if (g.o?.tap && !g.moved) g.o.tap() } look.tx = look.ty = 0; wake() };
 addEventListener('pointerup', drop(true)); addEventListener('pointercancel', drop(false)); addEventListener('blur', drop(false));
 canvas.addEventListener('wheel', e => { const o = pick(e), d = -e.deltaY / 1500; if (!o) return; if (o.knob || o.tone || o.dial || o.wheel) { e.preventDefault(); Sound.init(); if (o.knob) setVolume(D.volume + d); if (o.tone) setTone(o.tone, MEM[o.tone] + d); if (o.dial || o.wheel) setFreq(D.freq + d * 2) } }, { passive: false });
 // keyboard and screen reader controls
@@ -827,7 +939,7 @@ for (const [id, n] of [['play', 'Play'], ['rec', 'Record'], ['pause', 'Pause'], 
 ['clean', 'stadium', 'radio'].forEach(m => btn(m[0].toUpperCase() + m.slice(1) + ' sound', () => setMode(m)));
 btn('Volume down', () => { Sound.init(); setVolume(D.volume - .1) }); btn('Volume up', () => { Sound.init(); setVolume(D.volume + .1) }); btn('Power', () => setPower(!D.power)); btn('Turn the cassette over', async () => { if (!D.doorOpen) await toggleDoor(true); await flip(); await toggleDoor(false) }); btn('Tape', () => setSource('tape')); btn('FM radio', () => setSource('fm')); if (LINE) btn('Line in from another tab', openLine); btn('Next station', () => { const s = STATIONS.find(x => x.f > D.freq + .05) || STATIONS[0]; setFreq(s.f) });
 for (const k of ['bass', 'treble']) for (const [w, d] of [['less', -.1], ['more', .1]]) btn(k[0].toUpperCase() + k.slice(1) + ' ' + w, () => { Sound.init(); setTone(k, MEM[k] + d) });
-btn('Night mode', () => setNight(!D.night)); btn('Sleep timer', nextSleep); btn('Wind the jammed tape', () => crank(1)); btn('Reset counter', () => { doReset(); setTimeout(() => D.reset.held = false, 140) });
+btn('Night mode', () => setNight(!D.night)); btn('Shuffle', ACT.shuffle); btn('Repeat', ACT.repeat); btn('Battery saver', ACT.eco); btn('Setup', () => showSetup()); for (let i = 0; i < 5; i++) { btn('Preset ' + (i + 1), () => { Sound.init(); preset(i) }); btn('Save station to preset ' + (i + 1), () => { Sound.init(); keepPreset(i) }) } btn('Sleep timer', nextSleep); btn('Wind the jammed tape', () => crank(1)); btn('Reset counter', () => { doReset(); setTimeout(() => D.reset.held = false, 140) });
 
 // ---------- every frame ----------
 const step = dt => {
@@ -852,28 +964,30 @@ const step = dt => {
   if (abs(look.tx - look.x) + abs(ty - look.y) > .0006) { wake(.3); shadowDirty = true } rig.rotation.set(look.y, look.x, 0);
 };
 // Sharpness: full screen resolution. A slow phone gets a slightly lower one only while things move, never below a clearly sharp floor.
-const FULL_RES = () => min(devicePixelRatio || 1, 3), LOW_RES = () => min(FULL_RES(), max(2, FULL_RES() * .7));
+const FULL_RES = () => min(devicePixelRatio || 1, ecoOn() ? 2 : 3), LOW_RES = () => min(FULL_RES(), max(2, FULL_RES() * .7));
 let dpr = FULL_RES(), tier = 0, asleep = false;
 const size = () => {
   const w = max(1, canvas.clientWidth), h = max(1, canvas.clientHeight), L = (applyLayout(w / h), LAY), t = Math.tan(L.fov / 2 * PI / 180);
   renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); camera.fov = L.fov; camera.aspect = w / h;
   camera.position.set(0, L.midY, max(L.viewH / 2 / t, L.viewW / 2 / (t * camera.aspect)) + .3); camera.updateProjectionMatrix(); camera.updateMatrixWorld(); shadowDirty = true; wake();
 };
-new ResizeObserver(() => { dpr = asleep || !tier ? FULL_RES() : LOW_RES(); size(); step(.001); draw() }).observe(canvas); size(); renderer.shadowMap.autoUpdate = false;
-const draw = () => { if (shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false } renderer.render(scene, camera) };
+applySkin(MEM.skin); document.body.dataset.skin = MEM.skin; new ResizeObserver(() => { dpr = asleep || !tier ? FULL_RES() : LOW_RES(); size(); step(.001); draw() }).observe(canvas); size(); renderer.shadowMap.autoUpdate = false;
+let shadeN = 0; const draw = () => { if (shadowDirty && !(ecoOn() && !D.busy && ++shadeN % 3)) { renderer.shadowMap.needsUpdate = true; shadowDirty = false } renderer.render(scene, camera) };
 Sound.setVolume(D.volume); Sound.setMode(MEM.mode); for (const k in TONE) { TONE[k].x = MEM[k]; Sound.setTone(k, MEM[k] * 2 - 1) } document.body.classList.toggle('night', D.night);
 const setRes = v => { if (abs(v - dpr) > .01) { dpr = v; const a = awake; size(); awake = a } };
 let last = 0, slow = 0, frames = 0, odd = false;
 const loop = now => {
   requestAnimationFrame(loop);
-  if (tier > 1 && (odd = !odd)) return; // very slow phones: half the frames, same sharpness
+  if (tier > 1 && !ecoOn() && (odd = !odd)) return; // very slow phones: half the frames, same sharpness
+  if (ecoOn() && !grab && now - last < 45) return; // battery saver: about 20 frames a second, full speed while you touch it
   const raw = (now - last) / 1000; last = now;
   if (T > awake && !Sound.pos()) { if (!asleep) { asleep = true; setRes(FULL_RES()); draw() } return }
   if (asleep) { asleep = false; slow = frames = 0; if (tier) setRes(LOW_RES()) }
   const span = clamp(raw, .001, .3), n = Math.ceil(span / .034); for (let i = 0; i < n; i++) step(span / n); draw(); // slow phones drop frames, never slow the machine
-  if (T > 4 && raw < .2 && tier < 2) { slow += raw; if (++frames === 60) { if (slow / 60 > .034) { tier++; setRes(LOW_RES()) } slow = frames = 0 } }
+  if (T > 4 && raw < .2 && tier < 2) { slow += ecoOn() ? 0 : raw; if (++frames === 60) { if (slow / 60 > .034) { tier++; setRes(LOW_RES()) } slow = frames = 0 } }
 };
-step(.001); draw(); $('msg').remove();
-setInterval(() => { checkSleep(); if (document.hidden && Sound.ac) for (let i = 0; i < 20; i++) step(.05) }, 1000); // keeps the timer and tape honest with the screen off
-window.deck = { importSongs, playAlbum, openLine,  D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
+if (document.fonts) dots(); await Promise.race([restore(), new Promise(q => setTimeout(q, 2500))]); step(.001); draw(); $('msg').remove(); Sound.onReady = true;
+canvas.addEventListener('webglcontextlost', e => e.preventDefault()); canvas.addEventListener('webglcontextrestored', () => { saveSpot(); location.reload() }); // the phone sometimes takes the graphics chip back: come back where you were
+let beat = 0; setInterval(() => { checkSleep(); media(); if (++beat % 5 === 0 && D.run) saveSpot(); if (document.hidden && Sound.ac) for (let i = 0; i < 20; i++) step(.05) }, 1000); // keeps the timer and tape honest with the screen off
+window.deck = { setShuffle, setRepeat, setSkin, setEco, preset, keepPreset, hop, remote, media, quiet, exportAll, importAll, showSetup, mixSheet, saveSpot, tracks: () => own.list, importSongs, playAlbum, openLine,  D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
 if (!window.manualClock) requestAnimationFrame(t => { last = t; loop(t) });
