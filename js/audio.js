@@ -142,7 +142,8 @@ const Sound = (() => {
     const o = { video: { width: { max: 320 }, frameRate: { max: 2 } }, audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false }, selfBrowserSurface: 'exclude', systemAudio: 'exclude', surfaceSwitching: 'include', monitorTypeSurfaces: 'exclude' };
     try { if (window.CaptureController) { o.controller = new CaptureController(); o.controller.setFocusBehavior('no-focus-change') } } catch { }
     const stream = await navigator.mediaDevices.getDisplayMedia(o); if (!stream.getAudioTracks().length) { stream.getTracks().forEach(t => t.stop()); return false }
-    S.lineClose(); const src = ac.createMediaStreamSource(new MediaStream(stream.getAudioTracks())), g = G(.9); chain(src, g, input); const me = line = { stream, g }; stream.getAudioTracks()[0].onended = () => { if (line === me) { S.lineClose(); onend() } }; return true };
+    S.lineClose(); const src = ac.createMediaStreamSource(new MediaStream(stream.getAudioTracks())), g = G(.9); chain(src, g, input); const me = line = { stream, g }; const v = stream.getVideoTracks()[0]; if (v) v.oncapturehandlechange = () => { if (line === me) S.onLineTab?.() }; stream.getAudioTracks()[0].onended = () => { if (line === me) { S.lineClose(); onend() } }; return true };
+  S.lineTab = () => { const h = line?.stream.getVideoTracks()[0]?.getCaptureHandle?.()?.handle; return h?.startsWith('tapedeck:') ? h : null }; // which tab it is, when the companion extension is there
   S.lineClose = () => { if (!line) return; line.g.disconnect(); line.stream.getTracks().forEach(t => { t.onended = null; t.stop() }); line = null };
 
   // ---- mechanical noises ----

@@ -504,16 +504,41 @@ const tapeIn = () => D.cur !== null && tapes[D.cur].seat === 'door';
 const buffer = t => { if (t.buf || t.i === 3) return t.buf; const side = t.side; Sound.compose(t.i + side, SONGS[t.i][side][1], b => { if (t.side === side) t.buf = b; wake() }); return null };
 const release = (...ids) => { let any = false; for (const id of ids) { const k = key(id); if (k.latched) { k.latched = false; any = true } } return any };
 const autoStop = () => { if (release('rec', 'play', 'rew', 'ff')) { Sound.fx('release'); say('Stopped') } };
-const setSource = s => { if (D.src === s) return; if (D.src === 'line') Sound.lineClose(); if (D.src === 'fm') Sound.fmPower(false); D.src = s; Sound.init(); Sound.fx('button'); if (s !== 'tape') release('rec', 'play', 'rew', 'ff', 'pause'); wake(3); say({ fm: 'FM radio', line: 'Line in', tape: 'Tape' }[s]) };
+const setSource = s => { if (D.src === s) return; if (D.src === 'line') { unlink(); Sound.lineClose(); release('play', 'pause') } if (D.src === 'fm') Sound.fmPower(false); D.src = s; Sound.init(); Sound.fx('button'); if (s !== 'tape') release('rec', 'play', 'rew', 'ff', 'pause'); wake(3); say({ fm: 'FM radio', line: 'Line in', tape: 'Tape' }[s]) };
 const openLine = async () => { // pressing it again picks another tab
   Sound.init(); if (!D.power || D.asking) { Sound.fx('deny'); return } D.asking = true; Sound.fx('button'); flash('LINE IN', 'PICK A TAB, TICK SHARE AUDIO', 60); let ok;
   try { ok = await Sound.lineOpen(() => { if (D.src === 'line') { setSource('tape'); flash('UNPLUGGED', 'THE TAB STOPPED SHARING') } }) } catch { D.msg = null; wake(); return } finally { D.asking = false } // one picker at a time
-  D.msg = null; if (!ok) { flash('NO SOUND', 'TICK "ALSO SHARE TAB AUDIO"', 7); return } if (!D.power) { Sound.lineClose(); return } D.heard = T; setSource('line'); wake(3) };
+  D.msg = null; if (!ok) { flash('NO SOUND', 'TICK "ALSO SHARE TAB AUDIO"', 7); return } if (!D.power) { Sound.lineClose(); return } D.heard = T; setSource('line'); bindLink(); wake(3) };
+
+// ---------- companion extension: the keys work the other tab ----------
+const LINK_V = '1.0', Link = { here: null, id: null, st: null, at: 0, paused: false, hush: 0, off: 0, hold: null }, post = m => window.postMessage({ tapeLink: 'deck', ...m }, location.origin);
+const linked = () => D.src === 'line' && !!Link.st, order = (cmd, by) => { Link.hush = Date.now() + 900; post({ cmd, by, id: Link.id }) };
+const linePos = () => { const s = Link.st; return s ? min(s.dur || 1e9, s.pos + (s.playing ? (Date.now() - Link.at) / 1000 : 0)) : 0 }, lineGo = () => linked() && key('play').latched && !key('pause').latched;
+const bindLink = () => { Link.id = Sound.lineTab(); Link.st = null; Link.paused = false; if (Link.here) post({ cmd: 'hello', id: Link.id }) };
+const unlink = () => { endHold(false); if (Link.st?.playing) order('pause'); Link.st = Link.id = null; Link.paused = false }; // otherwise the song would jump to your laptop's speakers
+const syncLink = () => { // the keys follow the song, whoever pressed what
+  if (!linked() || Date.now() < Link.hush) return; const pl = key('play'), pa = key('pause');
+  if (Link.st.playing) { Link.off = 0; Link.paused = false; if (!pl.latched || pa.latched) { pl.latched = true; pa.latched = false; Sound.fx('release'); wake(2) } }
+  else if (Link.paused) { if (!pl.latched || !pa.latched) { pl.latched = pa.latched = true; wake(2) } }
+  else if (pl.latched || pa.latched) { if (!Link.off) Link.off = Date.now(); else if (Date.now() - Link.off > 1100) { Link.off = 0; release('play', 'pause'); Sound.fx('release'); wake(2) } } }; // waits a moment, so the gap between two songs does not count
+addEventListener('message', e => { const m = e.data; if (e.source !== window || m?.tapeLink !== 'ext') return;
+  if (m.here) { Link.here = m.here; if (D.src === 'line' && !Link.st) bindLink() }
+  if (m.state && D.src === 'line' && (!Link.id || m.id === Link.id)) { Link.id = m.id; Link.st = m.state; Link.at = Date.now(); syncLink(); wake(2); media() }
+  if ((m.gone && m.gone === Link.id || m.lost) && Link.st) { Link.st = null; endHold(false); release('play', 'pause'); wake(2) } });
+if (LINE) post({ ping: 1 }); Sound.onLineTab = () => { if (D.src === 'line') bindLink() };
+const endHold = go => { const q = Link.hold; if (!q) return; Link.hold = null; clearTimeout(q.t); clearInterval(q.i); if (q.scrub) Sound.windStop(); else if (go) order(q.id === 'ff' ? 'next' : 'prev'); wake(2) };
+const linePress = (id, k) => { const pl = key('play'), pa = key('pause'); endHold(false); Link.off = 0;
+  if (id === 'play') { Sound.fx('play'); pl.latched = true; pa.latched = Link.paused = false; order('play') }
+  if (id === 'pause') { if (!pl.latched) { Sound.fx('release'); return } pa.latched = Link.paused = !pa.latched; Sound.fx(pa.latched ? 'pause' : 'release'); order(pa.latched ? 'pause' : 'play') }
+  if (id === 'stop') { Sound.fx(release('play', 'pause') ? 'stop' : 'pause'); Link.paused = false; order('pause') }
+  if (id === 'ff' || id === 'rew') { Sound.fx(id); const q = Link.hold = { id, scrub: false }, dir = id === 'ff' ? 1 : -1; if (Link.st.seek) q.t = setTimeout(() => { q.scrub = true; Sound.wind(dir); const go = () => { order('seek', dir * 5); wake(1) }; go(); q.i = setInterval(go, 300) }, 550) } // tap for the next or previous song, hold to wind through it
+  say(NAMES[id]) };
 
 const press = id => {
   Sound.init(); Sound.onWake(); navigator.vibrate?.(12); wake(2); setTimeout(media, 400);
   const k = key(id); k.held = true;
   if (id === 'eject' || id === 'stop') { D.seek = null; D.recOff = true }
+  if (linked() && id !== 'eject' && id !== 'rec') return linePress(id, k);
   if (id === 'eject') { Sound.fx('eject'); release('rec', 'play', 'rew', 'ff', 'pause'); toggleDoor(); return }
   if (id === 'stop') { if (release('rec', 'play', 'rew', 'ff', 'pause')) Sound.fx('stop'); else Sound.fx('pause'); say('Stopped'); return }
   if (id === 'pause') { k.latched = !k.latched; Sound.fx(k.latched ? 'pause' : 'release'); say(k.latched ? 'Paused' : 'Pause off'); return }
@@ -528,7 +553,7 @@ const press = id => {
   k.latched = true; say(NAMES[id] + ', ' + tapes[D.cur].name);
   if (D.doorOpen && !D.busy) toggleDoor(false);
 };
-const lift = () => keys.forEach(k => { if (k.held) { k.held = false; wake() } });
+const lift = () => { endHold(true); keys.forEach(k => { if (k.held) { k.held = false; wake() } }) };
 
 const toggleDoor = async (open = !D.doorOpen) => {
   if (D.busy || open === D.doorOpen) return; D.busy = true;
@@ -715,7 +740,11 @@ const showSetup = () => {
   const note = el('p', { className: 'empty' }, DB.list.length ? 'Your albums, mixtapes, recordings and settings in one file.' : 'Nothing to back up yet, but you can restore a file.'); note.setAttribute('role', 'status');
   const out = el('button', { className: 'big', onclick: async () => { out.disabled = true; note.textContent = 'Packing...'; try { note.textContent = await exportAll() } catch { note.textContent = 'Could not make the backup.' } out.disabled = false } }, 'Save a backup file'), inn = el('button', { className: 'big', onclick: () => $('restore').click() }, 'Restore from a backup'); out.disabled = !DB.list.length;
   $('restore').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; note.textContent = 'Restoring...'; try { note.textContent = await importAll(f) } catch (x) { note.textContent = x.message === 'format' ? "That isn't a Tape Deck backup." : 'Not everything fit. Free up some space and try again.' } };
-  $('dt').textContent = 'Setup'; din.replaceChildren(el('h3', {}, 'Finish'), skins, el('h3', {}, 'Backup'), out, inn, note); din.scrollTop = 0; if (!drawer.open) drawer.showModal() };
+  const lk = !LINE ? [] : [el('h3', {}, 'Keys on LINE'), ...(Link.here === LINK_V ? [el('p', { className: 'empty' }, 'Connected. The keys control YouTube, YouTube Music and Spotify.')] : [
+    el('p', { className: 'empty' }, Link.here ? 'Your extension is out of date. Download it again and replace the folder.' : 'Add the companion extension and the keys control YouTube, YouTube Music and Spotify.'),
+    el('a', { className: 'big', href: 'https://anxadd.github.io/tape-deck/tape-deck-link.zip', download: 'tape-deck-link.zip' }, 'Download the extension', el('small', {}, 'For this browser')),
+    el('ol', { className: 'steps' }, ...['Unzip it somewhere you will keep it.', 'Open chrome://extensions and turn on Developer mode, top right.', 'Press Load unpacked and pick the tape-deck-link folder.', 'Reload this page and your music tab.'].map(x => el('li', {}, x)))])];
+  $('dt').textContent = 'Setup'; din.replaceChildren(el('h3', {}, 'Finish'), skins, el('h3', {}, 'Backup'), out, inn, note, ...lk); din.scrollTop = 0; if (!drawer.open) drawer.showModal() };
 const setSkin = id => { MEM.skin = id; save(); applySkin(id); document.body.dataset.skin = id; size(); wake() };
 // backup file: "TDK1", header length, JSON header, then every sound back to back
 const exportAll = async () => { const parts = [], recs = []; let skipped = 0; const put = blob => { parts.push(blob); return blob.size };
@@ -758,13 +787,13 @@ const ecoOn = () => MEM.eco || batteryLow, setEco = on => { Sound.init(); Sound.
 // ---------- lock screen, earphone buttons, and staying alive with the screen off ----------
 const quiet = (() => { const n = 8000 * 12, d = new DataView(new ArrayBuffer(44 + n)), w = (o, s) => [...s].forEach((x, i) => d.setUint8(o + i, x.charCodeAt(0))); w(0, 'RIFF'); d.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); w(36, 'data'); d.setUint32(40, n, true); for (let i = 0; i < n; i++) d.setUint8(44 + i, 128); const q = new Audio(URL.createObjectURL(new Blob([d.buffer], { type: 'audio/wav' }))); q.loop = true; return q })(); // a silent track, so the phone treats the deck as a music player
 const nudge = () => { if (document.hidden) for (let i = 0; i < 16; i++) step(.05) }, tapKey = id => { press(id); setTimeout(() => { lift(); nudge() }, 140); nudge() };
-const remote = { play() { Sound.resume(); if (!D.power) setPower(true); if (D.src === 'fm') return; if (key('pause').latched && key('play').latched) tapKey('pause'); else if (D.run !== 'play') tapKey('play') }, pause() { if (D.src !== 'tape') { D.power && setPower(false); return } if (D.run === 'play') tapKey('pause') }, stop() { D.src === 'tape' ? tapKey('stop') : setPower(false) }, nexttrack() { D.src === 'fm' ? hop(1) : tapKey('ff') }, previoustrack() { D.src === 'fm' ? hop(-1) : tapKey('rew') } };
+const remote = { play() { Sound.resume(); if (!D.power) setPower(true); if (D.src === 'fm') return; if (key('pause').latched && key('play').latched) tapKey('pause'); else if (D.run !== 'play' && !lineGo()) tapKey('play') }, pause() { if (linked()) { if (lineGo()) tapKey('pause'); return } if (D.src !== 'tape') { D.power && setPower(false); return } if (D.run === 'play') tapKey('pause') }, stop() { D.src === 'tape' || linked() ? tapKey('stop') : setPower(false) }, nexttrack() { D.src === 'fm' ? hop(1) : tapKey('ff') }, previoustrack() { D.src === 'fm' ? hop(-1) : tapKey('rew') } };
 let mediaWas = '', mediaT = 0; const media = () => { const ms = navigator.mediaSession; if (!ms || !Sound.ac) return;
-  const t = D.cur !== null ? tapes[D.cur] : null, fm = D.src === 'fm' && D.power, on = fm || D.src === 'line' || D.run === 'play' || D.run === 'ff' || D.run === 'rew', held = !on && D.power && key('pause').latched && key('play').latched, s = fm && station(D.freq), alb = isAlb();
-  const title = fm ? s.n : D.src === 'line' ? 'Line in' : alb ? tracks()[D.track]?.name : t?.name || 'Tape Deck', album = fm ? 'FM ' + D.freq.toFixed(1) : alb ? own.album.name : t && t.i < 3 ? 'Side ' + t.side : '', sig = [title, album, on, held, alb || fm].join('|');
+  const t = D.cur !== null ? tapes[D.cur] : null, fm = D.src === 'fm' && D.power, ln = linked(), on = fm || (ln ? lineGo() : D.src === 'line') || D.run === 'play' || D.run === 'ff' || D.run === 'rew', held = !on && D.power && key('pause').latched && key('play').latched, s = fm && station(D.freq), alb = isAlb();
+  const title = fm ? s.n : ln ? Link.st.title || 'Line in' : D.src === 'line' ? 'Line in' : alb ? tracks()[D.track]?.name : t?.name || 'Tape Deck', album = fm ? 'FM ' + D.freq.toFixed(1) : alb ? own.album.name : t && t.i < 3 ? 'Side ' + t.side : '', sig = [title, album, on, held, alb || fm || ln].join('|');
   if (sig !== mediaWas) { mediaWas = sig; mediaT = 0; if (on) quiet.play().catch(() => { mediaWas = '' }); else quiet.pause();
-    try { const cov = alb && own.album.cover, art = cov ? [{ src: own.album.coverUrl ||= URL.createObjectURL(cov), sizes: '900x900', type: 'image/jpeg' }] : [{ src: new URL('icons/icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }]; ms.metadata = new MediaMetadata({ title, artist: 'Tape Deck', album, artwork: art }); ms.playbackState = on ? 'playing' : held ? 'paused' : 'none'; for (const k in remote) { try { ms.setActionHandler(k, (k === 'nexttrack' || k === 'previoustrack') && !(alb || fm) ? null : remote[k]) } catch { } } } catch { } }
-  if (on && !fm && t?.buf && T > mediaT) { mediaT = T + 5; try { ms.setPositionState({ duration: t.buf.duration, position: clamp(t.pos, 0, t.buf.duration), playbackRate: 1 }) } catch { } } else if (fm && !mediaT) { mediaT = 1e9; try { ms.setPositionState() } catch { } } };
+    try { const cov = alb && own.album.cover, art = cov ? [{ src: own.album.coverUrl ||= URL.createObjectURL(cov), sizes: '900x900', type: 'image/jpeg' }] : [{ src: new URL('icons/icon-512.png', location.href).href, sizes: '512x512', type: 'image/png' }]; ms.metadata = new MediaMetadata({ title, artist: 'Tape Deck', album, artwork: art }); ms.playbackState = on ? 'playing' : held ? 'paused' : 'none'; for (const k in remote) { try { ms.setActionHandler(k, (k === 'nexttrack' || k === 'previoustrack') && !(alb || fm || ln) ? null : remote[k]) } catch { } } } catch { } }
+  if (on && !fm && !ln && t?.buf && T > mediaT) { mediaT = T + 5; try { ms.setPositionState({ duration: t.buf.duration, position: clamp(t.pos, 0, t.buf.duration), playbackRate: 1 }) } catch { } } else if (fm && !mediaT) { mediaT = 1e9; try { ms.setPositionState() } catch { } } };
 
 // ---------- picks up where you left off ----------
 const spot = () => { const o = own, last = { src: D.src === 'fm' ? 'fm' : 'tape', cur: D.cur ?? 0, sides: tapes.slice(0, 3).map(t => [t.side, +t.pos.toFixed(1)]) }; if (last.cur === 3) { if (o.kind === 'album' && o.album && tracks()[D.track]) Object.assign(last, { id: o.album.id, n: o.album.tracks.indexOf(tracks()[D.track]), pos: o.pos, name: o.name }); else if (o.kind === 'rec' && o.rec) Object.assign(last, { id: o.rec.id, pos: o.pos, name: o.name }); else last.cur = 0 } return last };
@@ -789,6 +818,9 @@ const ended = queued => { const t = tapes[D.cur]; if (!t) return;
     const nx = D.next, old = own.buf, same = k === D.track; D.next = null; D.track = k; own.pos = 0; own.buf = same ? old : nx?.buf || null; if (!same) freeBuf(old); if (!queued) { if (own.buf) Sound.start(own.buf, 0, ended, true); else D.run = null } wake(); return } }
   else if (MEM.repeat && t.buf) { t.pos = 0; Sound.start(t.buf, 0, ended, true); wake(); return }
   t.pos = t.buf ? t.buf.duration : 0; D.run = null; autoStop() };
+const turnReels = (t, dt) => {
+    if (D.speed) { const vis = clamp(D.speed, -16, 16), lin = 3.6 * vis * dt; t.angle[0] -= lin / t.rL; t.angle[1] -= lin / t.rR; t.reels.forEach((r, i) => { r.r.rotation.z = t.angle[i]; const w = abs(3.6 * vis / (i ? t.rR : t.rL)); r.bl.material.opacity = clamp((w - 14) / 18) * .72 });
+      D.count += 3.6 * D.speed * dt / t.rR / TAU; spindles.forEach((s, i) => s.rotation.z = t.angle[i]) } else t.reels.forEach(r => r.bl.material.opacity = 0) };
 const transport = dt => {
   const t = D.cur !== null ? tapes[D.cur] : null, ready = t && tapeIn() && !t.flip && D.doorA < .02 && !D.doorOpen, b = t && Sound.ac ? buffer(t) : null;
   const lat = D.src !== 'tape' ? null : key('rec').latched ? 'rec' : ['play', 'rew', 'ff'].find(k => key(k).latched), on = D.power && T - D.onAt > 1.7 && ready && !!lat; // the motor waits until the supply has warmed up
@@ -806,22 +838,22 @@ const transport = dt => {
   if (want !== D.run) setRun(want);
   if (D.run === 'play' && !D.started && T - D.engage > .2) { D.started = true; Sound.setWear(wearOf(t)); Sound.start(b, t.pos, ended) }
   if (D.run === 'rec' && !D.started && T - D.engage > .45) { D.started = true; if (D.rec.on) Sound.recPause(false); else { D.rec.on = true; Sound.recStart(D.rec.stream) } }
-  D.motor = on ? 1 : 0; const rec = D.run === 'rec', rolling = (D.run === 'play' || rec) && D.started;
+  const live = lineGo() && ready, wind = D.src === 'line' && ready && Link.hold?.scrub ? Link.hold.id === 'ff' ? 10 : -10 : 0; D.motor = on || live || wind ? 1 : 0; const rec = D.run === 'rec', rolling = (D.run === 'play' || rec) && D.started;
   if (D.sm !== `${on}${rolling}${rec}${Sound.mode}`) { D.sm = `${on}${rolling}${rec}${Sound.mode}`; Sound.setMotor(on && !rec, rolling && !rec) } // quiet motor while the mic is open
-  const fast = D.seek ? D.seek.v : alb ? min(max(14, L / 9), 14 + (T - D.engage) ** 2 * 25) : 14, target = rolling ? 1 : D.run === 'ff' ? fast : D.run === 'rew' ? -fast : 0, tau = rolling ? .06 : target ? .38 : D.power ? .09 : .32;
+  const fast = D.seek ? D.seek.v : alb ? min(max(14, L / 9), 14 + (T - D.engage) ** 2 * 25) : 14, target = wind ? wind : rolling || live ? 1 : D.run === 'ff' ? fast : D.run === 'rew' ? -fast : 0, tau = rolling || live ? .06 : target ? .38 : D.power ? .09 : .32;
   D.speed += (target - D.speed) * (1 - exp(-dt / tau)); if (abs(D.speed) < .002 && !target) D.speed = 0;
   D.capV = (D.capV || 0) + (D.motor - (D.capV || 0)) * (1 - exp(-dt / .25));
   if (D.seek && (D.run === 'ff' || D.run === 'rew') && D.seek.dir * (P + D.speed * dt - D.seek.to) >= 0) { // found the gap before the song: drop back into play
     const s = D.seek; D.seek = null; D.speed = 0; release('ff', 'rew'); if (s.end) { setSong(tracks().length - 1, tracks().at(-1).dur); Sound.fx('release') } else { setSong(s.n); key('play').latched = true; Sound.fx('play'); flash('SONG ' + (s.n + 1), tracks()[s.n].name.toUpperCase(), 2.5) } }
-  if (t && (t.buf || rec || alb)) {
+  if (D.src === 'line') { if (t) turnReels(t, dt) } // the tape's own place is left alone
+  else if (t && (t.buf || rec || alb)) {
     if (rec) { if (rolling) t.pos += dt; if (t.pos > 600) { autoStop(); flash('END OF TAPE') } }
     else if (rolling) { const p = Sound.pos(); if (p !== null) t.pos = p; if (alb && b && b.duration - t.pos < 30) prefetch(); if (D.next?.buf) Sound.queue(D.next.buf);
       if (t.i < 3) { const k = wearKey(t); MEM.wear[k] = (MEM.wear[k] || 0) + dt; D.playT += dt; if (D.playT > (D.wearSaved || 0) + 10) { D.wearSaved = D.playT; save() } if (D.playT > 150 && Math.random() < dt * (.0005 + wearOf(t) * .0012)) chew() } }
     else if (D.speed && alb) { let q = clamp(P + D.speed * dt, 0, L), n = 0; while (n < tracks().length - 1 && q >= tracks()[n].dur) q -= tracks()[n++].dur; setSong(n, q) }
     else if (D.speed) t.pos = clamp(t.pos + D.speed * dt, 0, t.buf.duration);
     const full = alb ? clamp((startOf(D.track) + t.pos) / albumLen()) : t.pos / (t.i === 3 ? max(120, t.buf ? t.buf.duration : t.pos * 1.05) : t.buf.duration); t.reel = t.reel == null || !rolling || abs(full - t.reel) < .004 ? full : t.reel + (full - t.reel) * (1 - exp(-dt * 4)); t.wind(t.reel); // reels sweep, never jump
-    if (D.speed) { const vis = clamp(D.speed, -16, 16), lin = 3.6 * vis * dt; t.angle[0] -= lin / t.rL; t.angle[1] -= lin / t.rR; t.reels.forEach((r, i) => { r.r.rotation.z = t.angle[i]; const w = abs(3.6 * vis / (i ? t.rR : t.rL)); r.bl.material.opacity = clamp((w - 14) / 18) * .72 });
-      D.count += 3.6 * D.speed * dt / t.rR / TAU; spindles.forEach((s, i) => s.rotation.z = t.angle[i]) } else t.reels.forEach(r => r.bl.material.opacity = 0);
+    turnReels(t, dt);
   }
   if (SK.clear && D.capV > .002) guts.forEach(g => g.g.rotation.z += g.ratio * D.capV * (1.6 + min(14, abs(D.speed)) * .5) * dt);
   if (D.capV > .002) { capstans.forEach(c => c.rotation.z -= D.capV * 38 * dt); if (D.pinch.x > .9) pinch.forEach(p => p.r.rotation.z += D.capV * 9 * dt); wake(.4) }
@@ -876,6 +908,7 @@ const panel = () => {
   if (D.msg && T < D.msg.until) { wake(.3); return [D.msg.text, '', D.msg.foot] } D.msg = null;
   if (D.jam) return ['TAPE JAM', '', D.jam.stage === 'wind' ? 'TURN THE PENCIL TO WIND IT IN' : ''];
   if (D.src === 'fm') { const st = Sound.fmState, s = station(D.freq); return ['FM', D.freq.toFixed(1), { ok: s.n, direct: s.n, tuning: 'TUNING...', none: s.n + ' IS OFF AIR', tap: 'TAP THE DIAL', static: D.power ? 'TURN THE DIAL' : '' }[st] || ''] }
+  if (linked()) { const s = Link.st, p = floor(linePos()), q = Link.hold?.scrub; return [q ? NAMES[Link.hold.id] : lineGo() ? 'PLAY' : key('pause').latched ? 'PAUSE' : 'STOP', floor(p / 60) + ':' + String(p % 60).padStart(2, '0'), (s.title + (s.artist && !s.title.includes(s.artist) ? ' - ' + s.artist : '')).toUpperCase() || 'FROM YOUR OTHER TAB'] }
   if (D.src === 'line') return ['LINE IN', '', T - D.heard > 5 ? 'PRESS PLAY IN THE OTHER TAB' : 'FROM YOUR OTHER TAB'];
   const t = D.cur !== null ? tapes[D.cur] : null, p = floor(t ? t.pos : 0), time = floor(p / 60) + ':' + String(p % 60).padStart(2, '0');
   if (D.busy) return ['LOAD', time, '']; if (D.doorOpen) return [t ? 'OPEN' : 'NO TAPE', '', t ? t.i < 3 ? 'TAP THE TAPE FOR SIDE ' + (t.side === 'A' ? 'B' : 'A') : '' : 'PICK A CASSETTE']; if (!t) return ['NO TAPE', '', 'PICK A CASSETTE'];
@@ -970,7 +1003,7 @@ const step = dt => {
   if (abs(D.doorV) > .001) { wake(.4); shadowDirty = true } door.rotation.x = D.doorA;
   transport(dt); radio(dt); jamStep(dt);
   keys.forEach(k => { k.x = k.a; const o = k.o || (k.o = { x: 0, v: 0 }), down = k.held || k.latched; k.p.rotation.x = -.235 * spring(o, k.held ? 1 : k.latched ? .76 : 0, down ? 62 : 48, down ? .62 : .36, dt) });
-  const eng = D.run === 'play' || D.run === 'rec', near = key('play').latched && key('pause').latched && tapeIn() && !D.doorOpen;
+  const eng = lineGo() || D.run === 'play' || D.run === 'rec', near = key('play').latched && key('pause').latched && tapeIn() && !D.doorOpen;
   bridge.position.y = 3.52 + .5 * spring(D.bridge, eng ? 1 : near ? .55 : 0, 30, .75, dt);
   const pz = spring(D.pinch, eng ? 1 : near ? .4 : 0, 34, .6, dt); pinch.forEach(p => p.arm.rotation.z = p.s * (.2 - .82 * pz));
   tapes.forEach(t => placeTape(t, dt));
@@ -1017,7 +1050,7 @@ const loop = now => {
 };
 if (document.fonts) dots(); await Promise.race([restore(), new Promise(q => setTimeout(q, 2500))]); step(.001); draw(); $('msg').remove(); Sound.onReady = true;
 canvas.addEventListener('webglcontextlost', e => e.preventDefault()); canvas.addEventListener('webglcontextrestored', () => { saveSpot(); location.reload() }); // the phone sometimes takes the graphics chip back: come back where you were
-let beat = 0; setInterval(() => { checkSleep(); media(); if (asleep && D.power && !document.hidden) wake(.02); // resting: one look a second is plenty
+let beat = 0; setInterval(() => { checkSleep(); syncLink(); media(); if (asleep && D.power && !document.hidden) wake(.02); // resting: one look a second is plenty
   if (++beat % 5 === 0 && D.run) saveSpot(); if (document.hidden && Sound.ac) for (let i = 0; i < 20; i++) step(.05) }, 1000); // keeps the timer and tape honest with the screen off
-window.deck = { setPlain, scene, importFolder, setShuffle, setRepeat, setSkin, setEco, preset, keepPreset, hop, remote, media, quiet, exportAll, importAll, showSetup, mixSheet, saveSpot, tracks: () => own.list, importSongs, playAlbum, openLine,  D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
+window.deck = { Link, linked, lineGo, setPlain, scene, importFolder, setShuffle, setRepeat, setSkin, setEco, preset, keepPreset, hop, remote, media, quiet, exportAll, importAll, showSetup, mixSheet, saveSpot, tracks: () => own.list, importSongs, playAlbum, openLine,  D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
 if (!window.manualClock) requestAnimationFrame(t => { last = t; loop(t) });

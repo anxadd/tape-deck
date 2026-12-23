@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Tape Deck Link",
+  "version": "1.0",
+  "description": "Lets the Tape Deck's keys control YouTube, YouTube Music and Spotify while you listen on LINE.",
+  "minimum_chrome_version": "111",
+  "icons": { "192": "icon.png" },
+  "action": { "default_title": "Open the Tape Deck", "default_icon": "icon.png" },
+  "permissions": ["storage", "scripting"],
+  "host_permissions": ["https://anxadd.github.io/tape-deck/*", "https://www.youtube.com/*", "https://music.youtube.com/*", "https://open.spotify.com/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://anxadd.github.io/tape-deck/*"], "js": ["deck.js"], "run_at": "document_start" },
+    { "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*", "https://open.spotify.com/*"], "js": ["page.js"], "run_at": "document_start", "world": "MAIN" },
+    { "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*", "https://open.spotify.com/*"], "js": ["player.js"], "run_at": "document_start" }
+  ]
+}
