@@ -8,6 +8,18 @@ const Sound = (() => {
   const chain = (...n) => n.reduce((a, b) => (a.connect(b), b));
   const loop = b => { const s = ac.createBufferSource(); s.buffer = b; s.loop = true; s.start(); return s };
 
+  // the three acoustics, built on any audio context: the live one, or one that prints to a file
+  const irs = {}, irFor = (c, rate) => { const len = Math.floor(rate * 3.8), d = irs[rate] ||= [0, 1].map(() => { const x = new Float32Array(len); let lp = 0; for (let i = 0; i < len; i++) { lp += .35 * (Math.random() * 2 - 1 - lp); x[i] = lp * Math.pow(1 - i / len, 2.6) } return x }), b = c.createBuffer(2, len, rate); d.forEach((x, i) => b.copyToChannel(x, i)); return b };
+  const makeRoom = (c, mode, inp, out) => {
+    const G = v => { const g = c.createGain(); g.gain.value = v; return g }, F = (type, f, q, gain) => { const n = c.createBiquadFilter(); n.type = type; n.frequency.value = f; if (q) n.Q.value = q; if (gain) n.gain.value = gain; return n };
+    if (mode === 'clean') chain(inp, F('highshelf', 9000, 0, -3), out);
+    if (mode === 'stadium') { // direct sound, echoes off the far stands, long tail
+      chain(inp, G(.62), out); const rv = c.createConvolver(), pre = c.createDelay(1); rv.buffer = irFor(c, c.sampleRate); pre.delayTime.value = .07; chain(inp, F('highpass', 180), pre, rv, G(.75), out);
+      for (const [t, v, p] of [[.19, .3, -.8], [.31, .22, .8], [.47, .12, -.3]]) { const d = c.createDelay(1); d.delayTime.value = t; const l = [inp, d, F('lowpass', 3200), G(v)]; if (c.createStereoPanner) { const s = c.createStereoPanner(); s.pan.value = p; l.push(s) } chain(...l, out) } }
+    if (mode === 'radio') { // one small speaker, narrow band, warm drive, slow drift
+      const mono = G(1), sh = c.createWaveShaper(), curve = new Float32Array(1024), wob = c.createDelay(.05), lfo = c.createOscillator(); mono.channelCount = 1; mono.channelCountMode = 'explicit'; for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(2.2 * x) / Math.tanh(2.2) } sh.curve = curve; sh.oversample = '2x'; wob.delayTime.value = .012; lfo.frequency.value = .9; lfo.start(); chain(lfo, G(.0016)).connect(wob.delayTime);
+      chain(inp, mono, F('highpass', 280, .8), F('highpass', 280, .8), F('peaking', 1600, 1, 6), sh, F('lowpass', 4000, .8), F('lowpass', 4000, .8), wob, G(.8), out) } };
+
   S.init = () => {
     if (ac) return;
     ac = S.ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -21,30 +33,7 @@ const Sound = (() => {
     input = G(1); dull = F('lowpass', 18000, .5); dull.connect(input);
     for (const m of ['clean', 'stadium', 'radio']) { buses[m] = G(m === S.mode ? 1 : 0); input.connect(buses[m]) }
 
-    chain(buses.clean, F('highshelf', 9000, 0, -3), music);
-
-    // Stadium: direct sound, echoes off the far stands, long tail
-    chain(buses.stadium, G(.62), music);
-    const len = Math.floor(ac.sampleRate * 3.8), ir = ac.createBuffer(2, len, ac.sampleRate);
-    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += .35 * (Math.random() * 2 - 1 - lp); d[i] = lp * Math.pow(1 - i / len, 2.6) } }
-    const rv = ac.createConvolver(); rv.buffer = ir;
-    const pre = ac.createDelay(1); pre.delayTime.value = .07;
-    chain(buses.stadium, F('highpass', 180), pre, rv, G(.75), music);
-    for (const [t, v, p] of [[.19, .3, -.8], [.31, .22, .8], [.47, .12, -.3]]) {
-      const d = ac.createDelay(1); d.delayTime.value = t;
-      const out = [buses.stadium, d, F('lowpass', 3200), G(v)];
-      if (ac.createStereoPanner) { const s = ac.createStereoPanner(); s.pan.value = p; out.push(s) }
-      chain(...out, music);
-    }
-
-    // Radio: one small speaker, narrow band, warm drive, slow drift
-    const mono = G(1); mono.channelCount = 1; mono.channelCountMode = 'explicit';
-    const sh = ac.createWaveShaper(), curve = new Float32Array(1024);
-    for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(2.2 * x) / Math.tanh(2.2) }
-    sh.curve = curve; sh.oversample = '2x';
-    const wob = ac.createDelay(.05); wob.delayTime.value = .012;
-    const lfo = ac.createOscillator(); lfo.frequency.value = .9; lfo.start(); chain(lfo, G(.0016)).connect(wob.delayTime);
-    chain(buses.radio, mono, F('highpass', 280, .8), F('highpass', 280, .8), F('peaking', 1600, 1, 6), sh, F('lowpass', 4000, .8), F('lowpass', 4000, .8), wob, G(.8), music);
+    for (const m in buses) makeRoom(ac, m, buses[m], music);
 
     const mk = (sec, fn) => { const b = ac.createBuffer(1, ac.sampleRate * sec, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = fn(i); return b };
     noise = mk(2, () => Math.random() * 2 - 1);
@@ -58,8 +47,8 @@ const Sound = (() => {
     for (const [f, d] of [[.55, .0014], [7.3, .0005]]) { const w = ac.createOscillator(); w.frequency.value = f; w.start(); chain(w, G(d), wowGain) }
   };
   S.bus = () => music;
-  S.onWake = () => { if (ac) ac.onstatechange = () => { if (ac.state === 'suspended' || ac.state === 'interrupted') setTimeout(S.resume, 300) } };
-  S.resume = () => { if (ac && ac.state !== 'running') ac.resume().catch(() => { }) };
+  S.onWake = () => { if (ac) ac.onstatechange = () => { if (!S.pocket && (ac.state === 'suspended' || ac.state === 'interrupted')) setTimeout(S.resume, 300) } };
+  S.resume = () => { if (ac && !S.pocket && ac.state !== 'running') ac.resume().catch(() => { }) };
   S.setVolume = v => { S.volume = v; if (ac) master.gain.setTargetAtTime(v * v * 1.25, ac.currentTime, .02) };
   S.setMode = m => { S.mode = m; if (ac) for (const k in buses) buses[k].gain.setTargetAtTime(k === m ? 1 : 0, ac.currentTime, .03) };
   S.setMotor = (on, playing) => {
@@ -78,7 +67,7 @@ const Sound = (() => {
   };
 
   S.setTone = (k, v) => { S.tone[k] = v; if (ac) (k === 'bass' ? bass : treble).gain.setTargetAtTime(v * 11, ac.currentTime, .03) };
-  S.setFade = v => { if (ac) fade.gain.setTargetAtTime(v, ac.currentTime, .3); S.fadeV = v };
+  S.setFade = v => { if (ac) fade.gain.setTargetAtTime(v, ac.currentTime, .3); S.fadeV = v; if (cur?.plain) plainVol() };
   // Worn tape: more wow and flutter, duller top end, more hiss
   S.setWear = w => { S.wear = w; if (!ac) return; wowGain.gain.setTargetAtTime(1 + w * 5, ac.currentTime, .1); dull.frequency.setTargetAtTime(18000 * Math.pow(.32, w), ac.currentTime, .1) };
 
@@ -86,8 +75,8 @@ const Sound = (() => {
   let fm = null; S.fmState = 'off';
   const fmLoad = direct => {
     const st = fm.st, tok = ++fm.tok, el = direct ? fm.b : fm.a; fm.direct = direct; fm.ready = false; S.fmState = 'tuning'; fm.a.removeAttribute('src'); fm.b.removeAttribute('src'); fm.a.load(); fm.b.load();
-    const bad = () => { if (tok !== fm.tok) return; if (!direct) { st.direct = true; fmLoad(true) } else { fm.tok++; S.fmState = 'none'; fmMix() } };
-    el.onplaying = () => { if (tok === fm.tok) { fm.ready = true; S.fmState = direct ? 'direct' : 'ok'; fmMix() } }; el.onerror = bad; el.onwaiting = null;
+    const bad = () => { if (tok !== fm.tok) return; if (fm.ready || fm.tries) { fm.ready = false; if ((fm.tries = (fm.tries || 0) + 1) < 7) { S.fmState = 'tuning'; fmMix(); setTimeout(() => { if (tok === fm.tok) fmLoad(direct) }, 1200 * fm.tries); return } } if (!direct) { st.direct = true; fmLoad(true) } else { fm.tok++; S.fmState = 'none'; fmMix() } };
+    el.onplaying = () => { if (tok === fm.tok) { fm.ready = true; fm.good = true; setTimeout(() => { if (tok === fm.tok && fm.ready) fm.tries = 0 }, 8000); S.fmState = direct ? 'direct' : 'ok'; fmMix() } }; el.onerror = el.onended = bad;
     el.src = st.u; const p = el.play(); if (p) p.catch(e => { if (e.name === 'NotAllowedError' && tok === fm.tok) S.fmState = 'tap' }); setTimeout(() => { if (!fm.ready) bad() }, 14000);
   };
   const fmMix = () => { if (!fm) return; const t = ac.currentTime, k = fm.on && fm.ready ? fm.k : 0; fm.g.gain.setTargetAtTime(fm.direct ? 0 : k * .8, t, .05); fm.b.volume = Math.min(1, k * S.volume * S.volume * (S.fadeV ?? 1)); fm.sg.gain.setTargetAtTime(fm.on ? .1 * (1 - k) + .0015 : 0, t, .05); fm.wg.gain.setTargetAtTime(fm.on && fm.near > .02 && fm.near < .9 ? .012 * fm.near : 0, t, .04) };
@@ -95,7 +84,12 @@ const Sound = (() => {
     if (!ac) return; if (!fm) { if (!on) return; const a = new Audio(), b = new Audio(); a.crossOrigin = 'anonymous'; a.preload = b.preload = 'none'; fm = { a, b, g: G(0), sg: G(0), wg: G(0), o: ac.createOscillator(), tok: 0, k: 0, near: 0, st: null };
       chain(ac.createMediaElementSource(a), fm.g, input); chain(loop(noise), F('bandpass', 1900, .35), fm.sg, input); fm.o.start(); chain(fm.o, fm.wg, input) }
     fm.on = on; if (!on) { fm.tok++; fm.st = null; fm.ready = false; fm.a.pause(); fm.b.pause(); fm.a.removeAttribute('src'); fm.b.removeAttribute('src'); S.fmState = 'off' } fmMix() };
-  S.fmTune = (st, k, off) => { if (!fm || !fm.on) return; fm.k = k; fm.near = k; fm.o.frequency.setTargetAtTime(120 + Math.abs(off) * 9000, ac.currentTime, .03); if (st !== fm.st) { fm.st = st; if (st) fmLoad(!!st.direct); else { fm.tok++; fm.ready = false; fm.a.pause(); fm.b.pause(); S.fmState = 'static' } } fmMix() };
+  S.fmTune = (st, k, off) => { if (!fm || !fm.on) return; fm.k = k; fm.near = k; fm.o.frequency.setTargetAtTime(120 + Math.abs(off) * 9000, ac.currentTime, .03); if (st !== fm.st) { fm.st = st; fm.tries = 0; if (st) fmLoad(!!st.direct || !!fm.pocket); else { fm.tok++; fm.ready = false; fm.a.pause(); fm.b.pause(); S.fmState = 'static' } } fmMix() };
+  S.fmRetry = () => { if (fm?.on && fm.st && S.fmState === 'none') { fm.tries = 0; fmLoad(!!fm.st.direct || !!fm.pocket) } };
+  S.fmDrop = () => (fm.direct ? fm.b : fm.a).onerror?.();
+  S.fmPlain = () => !fm?.on || !fm.st || fm.direct;
+  // swap between the effects path and the plain one without a gap: the new one joins before the old one leaves
+  S.fmPocket = on => { if (!fm) return; fm.pocket = on; if (!fm.on || !fm.st || !fm.ready || fm.direct === on || !on && fm.st.direct) return; const st = fm.st, to = on ? fm.b : fm.a, from = on ? fm.a : fm.b, tok = ++fm.tok; const back = () => { if (tok === fm.tok) { fm.tries = 1; fm.ready = false; fmLoad(on || !!st.direct) } }; from.onerror = from.onended = null; to.volume = on ? 0 : 1; to.onerror = to.onended = back; to.onplaying = () => { if (tok !== fm.tok) return; fm.direct = on; S.fmState = on ? S.fmState : 'ok'; fmMix(); from.pause(); from.removeAttribute('src'); from.load() }; to.src = st.u; to.play().catch(() => { }) };
   S.fmMix = () => fmMix(); S.fmUnlock = () => { if (fm && fm.on && fm.st && S.fmState === 'tap') fmLoad(fm.direct) };
 
   // ---- recording from the microphone ----
@@ -114,19 +108,45 @@ const Sound = (() => {
   const mk = (buf, pos, t, ramp) => { // one take on the tape, in memory
     const src = ac.createBufferSource(), g = G(1); src.buffer = buf; if (ramp) { src.playbackRate.setValueAtTime(.3, t); src.playbackRate.setTargetAtTime(1, t, RAMP) }
     wowGain.connect(src.playbackRate); chain(src, g, dull); src.start(t, pos); return { src, g, t, pos, dur: buf.duration, ramp } };
-  const arm = (me, onend) => { me.src.onended = () => { if (cur !== me) return; if (me.next) { cur = me.next; arm(cur, onend); onend(true) } else { cur = null; onend(false) } } };
+  const arm = (me, onend) => { me.src.onended = () => { if (cur !== me) return; if (me.next) { cur = me.next; cur.onend = onend; arm(cur, onend); onend(true) } else { cur = null; onend(false) } } };
   // very long files are streamed from storage instead of being unpacked into memory
   const mkEl = (buf, pos, onend, ramp) => {
     const el = new Audio(), g = G(1), me = { el, g, pos, dur: buf.duration }; el.preservesPitch = false; el.src = buf.url; chain(ac.createMediaElementSource(el), g, dull);
     el.currentTime = pos; if (ramp) { el.playbackRate = .5; setTimeout(() => el.playbackRate = 1, 90) } el.play().catch(() => { }); el.onended = el.onerror = () => { if (cur === me) { cur = null; onend(false) } }; return me };
-  S.start = (buf, pos, onend, seam) => { S.halt(); if (buf.url) cur = mkEl(buf, pos, onend, !seam); else { cur = mk(buf, pos, ac.currentTime + .01, !seam); arm(cur, onend) } };
+  // ---- in your pocket: with the app out of sight, a plain audio player takes over. Phones keep those running; an effects engine they do not.
+  const fileOf = buf => buf.print || buf.file || null, plainVol = () => { const f = S.fadeV ?? 1; S.carrier.volume = Math.min(1, cur.printed ? f : S.volume * S.volume * 1.25 * f) };
+  const plain = (buf, pos, onend) => { const el = S.carrier, blob = fileOf(buf), me = { el, plain: true, buf, onend, pos, dur: buf.duration, printed: blob === buf.print, url: URL.createObjectURL(blob) };
+    el.loop = false; el.src = me.url; el.currentTime = pos; el.onended = el.onerror = () => { if (cur === me) { plainOff(me); cur = null; onend(false) } }; el.ontimeupdate = () => S.onTick?.(); return me };
+  const plainOff = me => { const el = me.el; el.onended = el.onerror = el.ontimeupdate = null; URL.revokeObjectURL(me.url) };
+  S.silence = () => { const el = S.carrier; if (el.src !== S.silent) { el.src = S.silent; el.loop = true; el.volume = 1 } };
+  S.canPocket = () => !cur || cur.plain || !!fileOf(cur.buf); S.printed = () => !cur || !!cur.plain || !!cur.buf.print; S.isPlain = () => !!cur?.plain;
+  // hand over: the plain player starts first, the effects engine lets go only once it is really playing
+  S.toPocket = async () => { if (S.pocket || !ac) return true; const old = cur; if (!old) { S.pocket = true; return true } if (!fileOf(old.buf)) return false;
+    const me = plain(old.buf, Math.min(old.dur, S.pos() + .05), old.onend); me.el.volume = 0;
+    try { await me.el.play() } catch { plainOff(me); S.silence(); return false }
+    if (cur !== old) { me.el.pause(); plainOff(me); S.silence(); return false } if (Math.abs(me.el.currentTime - S.pos()) > .12) me.el.currentTime = S.pos() + .03; S.halt(); cur = me; plainVol(); S.pocket = true; return true };
+  S.rest = () => { if (S.pocket && ac.state === 'running') ac.suspend().catch(() => { }) }; // the engine sleeps, which saves battery
+  S.fromPocket = async () => { if (!S.pocket && !cur?.plain) return; S.pocket = false; try { await Promise.race([ac.resume(), new Promise(r => setTimeout(r, 1500))]) } catch { }
+    if (ac.state !== 'running' || document.hidden) { if (cur?.plain || document.hidden) S.pocket = document.hidden; return } // not back yet: the plain player simply carries on
+    if (cur?.plain) { const me = cur, p = me.el.currentTime, { buf, onend } = me; cur = null; if (buf.url) cur = mkEl(buf, p, onend, false); else { cur = mk(buf, p, ac.currentTime + .01, false); arm(cur, onend) } cur.buf = buf; cur.onend = onend; me.el.pause(); plainOff(me) } S.silence() };
+  S.swapBuf = buf => { if (cur) cur.buf = buf };
+  // print a song with the current acoustics, tone and volume into an ordinary sound file, ready for the plain player
+  const wavJob = `onmessage=e=>{const [L,R,sr]=e.data,n=L.length,d=new DataView(new ArrayBuffer(44+n*4)),w=(o,s)=>{for(let i=0;i<s.length;i++)d.setUint8(o+i,s.charCodeAt(i))};w(0,'RIFF');d.setUint32(4,36+n*4,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,2,true);d.setUint32(24,sr,true);d.setUint32(28,sr*4,true);d.setUint16(32,4,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,n*4,true);const p=new Int16Array(d.buffer,44);for(let i=0;i<n;i++){const a=L[i],b=R[i];p[i*2]=a>1?32767:a<-1?-32768:a*32767;p[i*2+1]=b>1?32767:b<-1?-32768:b*32767}postMessage(new Blob([d.buffer],{type:'audio/wav'}))}`;
+  let wavW = null, busy = Promise.resolve(); const toWav = b => new Promise((r, j) => { wavW ||= new Worker(URL.createObjectURL(new Blob([wavJob], { type: 'text/javascript' }))); wavW.onmessage = e => r(e.data); wavW.onerror = j; const L = b.getChannelData(0).slice(), R = b.getChannelData(b.numberOfChannels > 1 ? 1 : 0).slice(); wavW.postMessage([L, R, b.sampleRate], [L.buffer, R.buffer]) });
+  S.look = () => [S.mode, S.tone.bass.toFixed(2), S.tone.treble.toFixed(2), S.volume.toFixed(2)].join();
+  S.prepare = buf => { const look = S.look(); if (!buf || buf.look === look || buf.duration > 600) return; buf.look = look; busy = busy.then(async () => { if (buf.look !== look) return;
+    const src = buf.getChannelData ? buf : await S.decode(buf.file), c = new OfflineAudioContext(2, src.length, src.sampleRate), G = v => { const g = c.createGain(); g.gain.value = v; return g }, shelf = (type, f, v) => { const n = c.createBiquadFilter(); n.type = type; n.frequency.value = f; n.gain.value = v * 11; return n };
+    const s = c.createBufferSource(), inp = G(1), sum = G(1); s.buffer = src; s.connect(inp); makeRoom(c, S.mode, inp, sum); chain(sum, shelf('lowshelf', 160, S.tone.bass), shelf('highshelf', 4200, S.tone.treble), G(S.volume * S.volume * 1.25), c.createDynamicsCompressor(), c.destination); s.start(); const out = await c.startRendering(); if (buf.look === look) buf.print = await toWav(out) }).catch(() => { buf.look = 'x' }) };
+
+  S.start = (buf, pos, onend, seam) => { S.halt(); if (S.pocket && fileOf(buf)) { const me = cur = plain(buf, pos, onend); plainVol(); me.el.play().catch(() => { if (cur === me) S.onBlocked?.() }); return } if (S.pocket) ac.resume().catch(() => { }); S.live(buf, pos, onend, seam); cur.buf = buf; cur.onend = onend };
+  S.live = (buf, pos, onend, seam) => { if (buf.url) cur = mkEl(buf, pos, onend, !seam); else { cur = mk(buf, pos, ac.currentTime + .01, !seam); arm(cur, onend) } };
   // line the next song up to begin on the exact sample where this one ends
-  S.queue = buf => { if (!cur || cur.el || buf.url || cur.next) return; const end = cur.t + cur.dur - cur.pos + (cur.ramp ? .7 * RAMP : 0); if (end > ac.currentTime + .03) cur.next = mk(buf, 0, end, false) };
+  S.queue = buf => { if (!cur || S.pocket || cur.el || buf.url || cur.next) return; const end = cur.t + cur.dur - cur.pos + (cur.ramp ? .7 * RAMP : 0); if (end > ac.currentTime + .03) { cur.next = mk(buf, 0, end, false); cur.next.buf = buf } };
   S.unqueue = () => { if (cur?.next) { cur.next.src.stop(); cur.next = null } };
   S.pos = () => { if (!cur) return null; if (cur.el) return Math.max(cur.el.currentTime, cur.el.readyState ? 0 : cur.pos); const s = Math.max(0, ac.currentTime - cur.t); return Math.min(cur.dur, cur.pos + s - (cur.ramp ? .7 * RAMP * (1 - Math.exp(-s / RAMP)) : 0)) };
   S.halt = (coast = 0) => {
     if (!cur) return null;
-    const p = S.pos(), { src, g, el, next } = cur, t = ac.currentTime; cur = null; if (next) next.src.stop();
+    const p = S.pos(), { src, g, el, next } = cur, t = ac.currentTime; cur = null; if (next) next.src.stop(); if (el === S.carrier) { el.pause(); el.onended = el.onerror = el.ontimeupdate = null; return p }
     if (el) { el.onended = el.onerror = null; g.gain.setTargetAtTime(0, t, coast ? coast * .8 : .03); el.playbackRate = .5; setTimeout(() => { el.pause(); el.removeAttribute('src'); el.load(); g.disconnect() }, coast ? coast * 4000 : 160); return p + coast }
     src.onended = null; src.playbackRate.cancelScheduledValues(t);
     if (coast) { src.playbackRate.setTargetAtTime(.02, t, coast); g.gain.setTargetAtTime(0, t + coast * 1.6, coast * .6); src.stop(t + coast * 5) }
@@ -147,18 +167,18 @@ const Sound = (() => {
   S.lineClose = () => { if (!line) return; line.g.disconnect(); line.stream.getTracks().forEach(t => { t.onended = null; t.stop() }); line = null };
 
   // ---- mechanical noises ----
-  const burst = (d, f, q, amp, len) => {
+  const burst = (d, f, q, amp, len) => { if (S.pocket) return;
     const t = ac.currentTime + .004 + d, s = ac.createBufferSource(), g = ac.createGain();
     s.buffer = noise; g.gain.setValueAtTime(amp, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
     chain(s, F('bandpass', f, q), g, master); s.start(t, Math.random()); s.stop(t + len);
   };
-  const thump = (d, f, amp, len) => {
+  const thump = (d, f, amp, len) => { if (S.pocket) return;
     const t = ac.currentTime + .004 + d, o = ac.createOscillator(), g = ac.createGain();
     o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * .45, t + len);
     g.gain.setValueAtTime(amp, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
     chain(o, g, master); o.start(t); o.stop(t + len);
   };
-  const ring = (d, f, amp, len) => {
+  const ring = (d, f, amp, len) => { if (S.pocket) return;
     const t = ac.currentTime + .004 + d, o = ac.createOscillator(), g = ac.createGain();
     o.frequency.value = f; g.gain.setValueAtTime(amp, t); g.gain.exponentialRampToValueAtTime(.0005, t + len);
     chain(o, g, master); o.start(t); o.stop(t + len);
@@ -192,7 +212,7 @@ const Sound = (() => {
 
   let wind = null;
   S.wind = dir => {
-    S.windStop(); if (!ac) return;
+    S.windStop(); if (!ac || S.pocket) return;
     const t = ac.currentTime, o = ac.createOscillator(), l = ac.createOscillator(), n = ac.createBufferSource(), g = G(0);
     o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.setTargetAtTime(dir < 0 ? 430 : 370, t, .4);
     l.frequency.setValueAtTime(4, t); l.frequency.setTargetAtTime(17, t, .4); chain(l, G(25)).connect(o.frequency);
