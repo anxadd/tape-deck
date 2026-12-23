@@ -489,7 +489,7 @@ try { Object.assign(MEM, JSON.parse(localStorage.getItem('tape-deck') || '{}')) 
 let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(saveNow, 400) }, saveNow = () => { try { localStorage.setItem('tape-deck', JSON.stringify(MEM)) } catch { } };
 
 tapes.forEach(t => { t.pos = 0; t.buf = null; t.angle = [0, 0]; t.seat = 'rack'; t.kind = t.i < 3 ? 'song' : 'empty'; t.other = null });
-const D = { power: false, onAt: 0, run: null, cur: 0, busy: false, queued: null, doorOpen: false, doorA: 0, doorV: 0, speed: 0, motor: 0, count: 0, resetting: false, bat: { x: -1, v: 0 }, reset: { x: 0, v: 0, held: false }, bridge: { x: 0, v: 0 }, pinch: { x: 0, v: 0 }, volume: MEM.volume, knob: MEM.volume, engage: 0, track: 0, next: null, seek: null, heard: 0, loading: false,
+const D = { power: false, onAt: 0, run: null, cur: 0, busy: false, queued: null, doorOpen: false, doorA: 0, doorV: 0, speed: 0, motor: 0, count: 0, resetting: false, bat: { x: -1, v: 0 }, reset: { x: 0, v: 0, held: false }, bridge: { x: 0, v: 0 }, pinch: { x: 0, v: 0 }, volume: MEM.volume, knob: MEM.volume, engage: 0, track: 0, next: null, seek: null, heard: 0, adding: '', loading: false,
   src: 'tape', freq: MEM.freq, needle: { x: MEM.freq, v: 0 }, spin: 0, near: 0, msg: null, night: MEM.night, nightV: MEM.night ? 1 : 0, sleep: 0, sleepEnd: 0, rec: null, jam: null, playT: 0 };
 tapes[0].seat = 'door';
 let T = 0, awake = 0, shadowDirty = true, timers = [];
@@ -631,20 +631,38 @@ const readTag = async f => { const out = { title: '', album: '', no: 0, cover: n
     const k = { TIT2: 'title', TALB: 'album', TRCK: 'no' }[id]; if (k) { const e = d.getUint8(o + 10), s = new TextDecoder(['windows-1252', 'utf-16', 'utf-16be', 'utf-8'][e] || 'utf-8').decode(new Uint8Array(d.buffer, o + 11, n - 1)).replace(/\0+$/, '').trim(); out[k] = k === 'no' ? parseInt(s) || 0 : s } else if (id === 'APIC' && !out.cover) { const u = new Uint8Array(d.buffer, o + 10, n), e = u[0]; let q = 1; while (u[q++]); q++; if (e === 1 || e === 2) { while (q + 1 < n && (u[q] || u[q + 1])) q += 2; q += 2 } else while (q < n && u[q++]); const png = u[q] === 0x89; out.cover = new Blob([u.slice(q)], { type: png ? 'image/png' : 'image/jpeg' }) } o += 10 + n } } catch { } return out };
 const shrink = async blob => { try { const m = await createImageBitmap(blob), k = min(1, 900 / max(m.width, m.height)), cv = document.createElement('canvas'); cv.width = m.width * k; cv.height = m.height * k; cv.getContext('2d').drawImage(m, 0, 0, cv.width, cv.height); return await new Promise(q => cv.toBlob(q, 'image/jpeg', .86)) } catch { return null } }; // keeps covers small
 const lengthOf = f => new Promise(r => { const e = new Audio(), u = URL.createObjectURL(f), end = v => { clearTimeout(q); URL.revokeObjectURL(u); r(v) }, q = setTimeout(() => end(0), 6000); e.preload = 'metadata'; e.onloadedmetadata = () => end(isFinite(e.duration) ? e.duration : 0); e.onerror = () => end(0); e.src = u });
-const importSongs = async files => {
-  files = files.filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|ogg|opus|flac|wav|webm)$/i.test(f.name)); if (!files.length) { flash("CAN'T PLAY IT", 'PICK SONG FILES'); return }
-  const bare = f => f.name.replace(/\.[^.]+$/, ''), tags = await Promise.all(files.map(readTag)), items = files.map((f, i) => ({ f, ...tags[i] })), numbered = items.every(x => x.no) && new Set(items.map(x => x.no)).size === items.length;
-  items.sort((x, y) => numbered ? x.no - y.no : x.f.name.localeCompare(y.f.name, undefined, { numeric: true })); await Promise.all(items.slice(0, 1).map(async x => x.dur = await lengthOf(x.f)));
-  const same = items[0].album && items.every(x => x.album === items[0].album), al = { id: Date.now(), kind: 'album', name: items.length === 1 ? items[0].title || bare(items[0].f) : same ? items[0].album : 'Album ' + (1 + DB.list.filter(x => x.kind === 'album').length), files: items.map(x => x.f), tracks: items.map(x => ({ name: x.title || bare(x.f), dur: x.dur || x.f.size / 24000 })) };
-  const pic = items.find(x => x.cover)?.cover; if (pic) { al.cover = await shrink(pic); await loadArt(al) } else al.ink = INKS[DB.list.length % INKS.length];
-  DB.list.unshift(al); playAlbum(al, null, { fresh: true });
+const isSong = f => !f.name.startsWith('.') && (/^audio\//.test(f.type) || /\.(mp3|m4a|aac|ogg|opus|flac|wav)$/i.test(f.name)), bare = f => f.name.replace(/\.[^.]+$/, ''), natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+// makes one tape out of a set of files; returns false when there was no room to keep it
+const makeTapeOf = async (files, id, { folder, art, src, play } = {}) => {
+  const tags = []; for (let i = 0; i < files.length; i += 8) tags.push(...await Promise.all(files.slice(i, i + 8).map(readTag))); // a few at a time, so big folders stay light on memory
+  const items = files.map((f, i) => ({ f, ...tags[i] })), numbered = items.every(x => x.no) && new Set(items.map(x => x.no)).size === items.length, at = f => f.webkitRelativePath || f.name;
+  items.sort((x, y) => numbered ? x.no - y.no : natural(at(x.f), at(y.f))); items[0].dur = await lengthOf(items[0].f);
+  const same = items[0].album && items.every(x => x.album === items[0].album), al = { id, kind: 'album', name: folder || (items.length === 1 ? items[0].title || bare(items[0].f) : same ? items[0].album : 'Album ' + (1 + DB.list.filter(x => x.kind === 'album').length)), files: items.map(x => x.f), tracks: items.map(x => ({ name: x.title || bare(x.f), dur: x.dur || x.f.size / 24000 })) }; if (src) al.src = src;
+  const pic = items.find(x => x.cover)?.cover || art; if (pic) al.cover = await shrink(pic); if (al.cover) { if (play) await loadArt(al) } else { delete al.cover; al.ink = INKS[DB.list.length % INKS.length] }
+  DB.list.push(al); DB.list.sort((a, b) => b.id - a.id); if (play) playAlbum(al, null, { fresh: true });
   // the first song is already on its way; measure and store the rest behind it
   for (let i = 1; i < items.length; i++) { const s = await lengthOf(items[i].f); if (s && !(own.album === al && tracks()[D.track] === al.tracks[i])) al.tracks[i].dur = s }
-  try { if ((await DB.run('readonly', s => s.count())) === null) throw 0; for (let i = 0; i < items.length; i++) { if (!DB.list.includes(al)) break; await DB.run('readwrite', s => s.put(items[i].f, [al.id, i]), 'tracks') } if (DB.list.includes(al)) { if (!await DB.put(al)) throw 0; al.kept = true; if (!D.jam) flash('SAVED', al.name.toUpperCase()) } else await DB.del(al) }
-  catch { al.kept = false; try { await DB.run('readwrite', s => s.delete(IDBKeyRange.bound([al.id, 0], [al.id, 1e6])), 'tracks') } catch { } flash('NOT SAVED', 'PLAYS NOW, BUT NO ROOM TO KEEP IT', 7) } };
+  try { if ((await DB.run('readonly', s => s.count())) === null) throw 0; for (let i = 0; i < items.length; i++) { if (!DB.list.includes(al)) break; await DB.run('readwrite', s => s.put(items[i].f, [al.id, i]), 'tracks') } if (DB.list.includes(al)) { if (!await DB.put(al)) throw 0; al.kept = true } else await DB.del(al); return true }
+  catch { al.kept = false; try { await DB.run('readwrite', s => s.delete(IDBKeyRange.bound([al.id, 0], [al.id, 1e6])), 'tracks') } catch { } if (!play) DB.list = DB.list.filter(x => x !== al); return false } };
+const adding = text => { D.adding = text; const n = $('adding'); if (n) n.textContent = text; else if (drawer.open && $('dt').textContent === 'Your tapes') showDrawer() };
+const importSongs = async files => {
+  files = files.filter(isSong); if (!files.length) { flash("CAN'T PLAY IT", 'PICK SONG FILES'); return }
+  const ok = await makeTapeOf(files, Date.now(), { play: true }); if (!D.jam && !D.rec) ok ? flash('SAVED', DB.list.find(x => x.kept && x.files?.includes(files[0]))?.name.toUpperCase() || '') : flash('NOT SAVED', 'PLAYS NOW, BUT NO ROOM TO KEEP IT', 7) };
+// a whole folder: every folder inside with songs in it becomes a tape of its own
+const importFolder = async files => {
+  if (D.adding) return; const sets = new Map(), art = new Map(), dir = f => { const q = f.webkitRelativePath.split('/').slice(0, -1); if (q.length > 1 && /^(cd|disc|disk)[ _-]*\d+$/i.test(q[q.length - 1])) q.pop(); return q.join('/') }; // "CD 1" and "CD 2" stay on one tape
+  if (files.some(f => !f.webkitRelativePath)) return importSongs(files); // the browser gave us loose files instead
+  for (const f of files) { const k = dir(f); if (isSong(f)) (sets.get(k) || sets.set(k, []).get(k)).push(f); else if (/\.(jpe?g|png|webp)$/i.test(f.name) && !f.name.startsWith('.')) { const old = art.get(k), good = /^(cover|folder|front|album)/i; if (!old || good.test(f.name) && !good.test(old.name)) art.set(k, f) } }
+  if (!sets.size) { flash('NO SONGS', 'NOTHING TO PLAY IN THAT FOLDER', 5); return }
+  const all = [...sets].sort((a, b) => natural(a[0], b[0])), todo = all.filter(([k, l]) => !DB.list.some(x => x.src === k && x.tracks.length === l.length)), base = Date.now(); let done = 0, full = false;
+  if (!todo.length) { flash('ALREADY HERE', 'YOU ADDED THIS FOLDER BEFORE', 5); return }
+  for (const [k, l] of todo) { adding(`Adding tape ${done + 1} of ${todo.length}. Keep the app open.`); let ok = false; try { ok = await makeTapeOf(l, base + todo.length - done, { folder: k.split('/').pop(), art: art.get(k), src: k, play: !done }) } catch (e) { console.warn(e) } if (!ok) { full = true; break } done++; if (drawer.open && $('dt').textContent === 'Your tapes') showDrawer() }
+  adding(''); const n = done + (done === 1 ? ' TAPE' : ' TAPES'); if (!D.jam && !D.rec) full ? flash('NO ROOM', `ONLY ${done} OF ${todo.length} WERE KEPT`, 8) : flash('ADDED', n, 4) };
 const loadRec = r => load3(async () => { drop3(); own.album = own.art = null; own.list = []; own.kind = 'rec'; own.rec = r; own.pos = 0; own.buf = null; own.relabel(r.name); D.loading = true; D.autoplay = true; try { own.buf = await Sound.decode(r.blob) } catch { flash("CAN'T PLAY IT") } D.loading = false });
 const picker = $('file');
 picker.onchange = () => { if (!picker.files.length) return; Sound.init(); const f = [...picker.files]; picker.value = ''; closeDrawer(); importSongs(f) };
+const folderPick = $('folder'); folderPick.webkitdirectory = true;
+folderPick.onchange = () => { if (!folderPick.files.length) return; Sound.init(); const f = [...folderPick.files]; folderPick.value = ''; closeDrawer(); importFolder(f) };
 
 const startRec = async () => {
   if (!D.power) { Sound.fx('deny'); return }
@@ -670,6 +688,8 @@ const showDrawer = () => {
   $('dt').textContent = 'Your tapes'; din.replaceChildren(
     el('button', { className: 'big', onclick: () => { closeDrawer(); press('rec'); setTimeout(lift, 150) } }, 'Record on a blank tape', el('small', {}, D.power ? 'Uses your microphone' : 'Switch the power on first')),
     el('button', { className: 'big', onclick: () => { Sound.init(); picker.click() } }, 'Add an album or songs', el('small', {}, 'Pick as many files as you like. Kept in the app, never uploaded')),
+    ...('webkitdirectory' in HTMLInputElement.prototype ? [el('button', { className: 'big', disabled: !!D.adding, onclick: () => { Sound.init(); folderPick.click() } }, 'Add a folder', el('small', {}, 'Every folder inside becomes its own tape'))] : []),
+    ...(D.adding ? [el('p', { id: 'adding', className: 'empty', role: 'status' }, D.adding)] : []),
     ...(DB.list.some(x => x.kind === 'album') ? [el('button', { className: 'big', onclick: () => mixSheet() }, 'Make a mixtape', el('small', {}, 'Pick songs from your albums'))] : []),
     DB.list.length ? el('ul', { className: 'recs' }, ...DB.list.map(r => { const del = el('button', { className: 's' }, 'Delete'); del.onclick = async () => { if (del.textContent === 'Delete') { del.textContent = 'Tap again to delete'; return } if (own.rec === r || own.album === r) { if (D.cur === 3) autoStop(); D.seek = null; blank() } await DB.del(r); showDrawer() };
       const alb = r.kind === 'album', list = alb && el('ol', { hidden: true }, ...r.tracks.map((t, i) => el('li', {}, el('button', { onclick: () => { Sound.init(); closeDrawer(); playAlbum(r, t) } }, el('span', {}, t.name), el('span', {}, mmss(t.dur)))))), songs = alb && el('button', { className: 's' }, 'Songs'); if (alb) { songs.setAttribute('aria-expanded', 'false'); songs.onclick = () => { list.hidden = !list.hidden; songs.setAttribute('aria-expanded', String(!list.hidden)) } }
@@ -989,5 +1009,5 @@ const loop = now => {
 if (document.fonts) dots(); await Promise.race([restore(), new Promise(q => setTimeout(q, 2500))]); step(.001); draw(); $('msg').remove(); Sound.onReady = true;
 canvas.addEventListener('webglcontextlost', e => e.preventDefault()); canvas.addEventListener('webglcontextrestored', () => { saveSpot(); location.reload() }); // the phone sometimes takes the graphics chip back: come back where you were
 let beat = 0; setInterval(() => { checkSleep(); media(); if (++beat % 5 === 0 && D.run) saveSpot(); if (document.hidden && Sound.ac) for (let i = 0; i < 20; i++) step(.05) }, 1000); // keeps the timer and tape honest with the screen off
-window.deck = { setShuffle, setRepeat, setSkin, setEco, preset, keepPreset, hop, remote, media, quiet, exportAll, importAll, showSetup, mixSheet, saveSpot, tracks: () => own.list, importSongs, playAlbum, openLine,  D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
+window.deck = { importFolder, setShuffle, setRepeat, setSkin, setEco, preset, keepPreset, hop, remote, media, quiet, exportAll, importAll, showSetup, mixSheet, saveSpot, tracks: () => own.list, importSongs, playAlbum, openLine,  D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
 if (!window.manualClock) requestAnimationFrame(t => { last = t; loop(t) });
