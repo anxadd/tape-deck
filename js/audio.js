@@ -57,6 +57,7 @@ const Sound = (() => {
     wowGain = G(1);
     for (const [f, d] of [[.55, .0014], [7.3, .0005]]) { const w = ac.createOscillator(); w.frequency.value = f; w.start(); chain(w, G(d), wowGain) }
   };
+  S.bus = () => music;
   S.resume = () => { if (ac && ac.state !== 'running') ac.resume() };
   S.setVolume = v => { S.volume = v; if (ac) master.gain.setTargetAtTime(v * v * 1.25, ac.currentTime, .02) };
   S.setMode = m => { S.mode = m; if (ac) for (const k in buses) buses[k].gain.setTargetAtTime(k === m ? 1 : 0, ac.currentTime, .03) };
@@ -109,23 +110,38 @@ const Sound = (() => {
   // ---- playback: speed runs up through the pinch roller, sags when power is cut ----
   const RAMP = .055;
   let cur = null;
-  S.start = (buf, pos, onend) => {
-    S.halt();
-    const src = ac.createBufferSource(), g = G(1), t = ac.currentTime + .01;
-    src.buffer = buf; src.playbackRate.setValueAtTime(.3, t); src.playbackRate.setTargetAtTime(1, t, RAMP);
-    wowGain.connect(src.playbackRate); chain(src, g, dull); src.start(t, pos);
-    cur = { src, g, t, pos, dur: buf.duration }; const me = cur;
-    src.onended = () => { if (cur === me) { cur = null; onend() } };
-  };
-  S.pos = () => { if (!cur) return null; const s = Math.max(0, ac.currentTime - cur.t); return Math.min(cur.dur, cur.pos + s - .7 * RAMP * (1 - Math.exp(-s / RAMP))) };
+  const mk = (buf, pos, t, ramp) => { // one take on the tape, in memory
+    const src = ac.createBufferSource(), g = G(1); src.buffer = buf; if (ramp) { src.playbackRate.setValueAtTime(.3, t); src.playbackRate.setTargetAtTime(1, t, RAMP) }
+    wowGain.connect(src.playbackRate); chain(src, g, dull); src.start(t, pos); return { src, g, t, pos, dur: buf.duration, ramp } };
+  const arm = (me, onend) => { me.src.onended = () => { if (cur !== me) return; if (me.next) { cur = me.next; arm(cur, onend); onend(true) } else { cur = null; onend(false) } } };
+  // very long files are streamed from storage instead of being unpacked into memory
+  const mkEl = (buf, pos, onend, ramp) => {
+    const el = new Audio(), g = G(1), me = { el, g, pos, dur: buf.duration }; el.preservesPitch = false; el.src = buf.url; chain(ac.createMediaElementSource(el), g, dull);
+    el.currentTime = pos; if (ramp) { el.playbackRate = .5; setTimeout(() => el.playbackRate = 1, 90) } el.play().catch(() => { }); el.onended = el.onerror = () => { if (cur === me) { cur = null; onend(false) } }; return me };
+  S.start = (buf, pos, onend, seam) => { S.halt(); if (buf.url) cur = mkEl(buf, pos, onend, !seam); else { cur = mk(buf, pos, ac.currentTime + .01, !seam); arm(cur, onend) } };
+  // line the next song up to begin on the exact sample where this one ends
+  S.queue = buf => { if (!cur || cur.el || buf.url || cur.next) return; const end = cur.t + cur.dur - cur.pos + (cur.ramp ? .7 * RAMP : 0); if (end > ac.currentTime + .03) cur.next = mk(buf, 0, end, false) };
+  S.pos = () => { if (!cur) return null; if (cur.el) return Math.max(cur.el.currentTime, cur.el.readyState ? 0 : cur.pos); const s = Math.max(0, ac.currentTime - cur.t); return Math.min(cur.dur, cur.pos + s - (cur.ramp ? .7 * RAMP * (1 - Math.exp(-s / RAMP)) : 0)) };
   S.halt = (coast = 0) => {
     if (!cur) return null;
-    const p = S.pos(), { src, g } = cur, t = ac.currentTime; cur = null; src.onended = null;
-    src.playbackRate.cancelScheduledValues(t);
+    const p = S.pos(), { src, g, el, next } = cur, t = ac.currentTime; cur = null; if (next) next.src.stop();
+    if (el) { el.onended = el.onerror = null; g.gain.setTargetAtTime(0, t, coast ? coast * .8 : .03); el.playbackRate = .5; setTimeout(() => { el.pause(); el.removeAttribute('src'); el.load(); g.disconnect() }, coast ? coast * 4000 : 160); return p + coast }
+    src.onended = null; src.playbackRate.cancelScheduledValues(t);
     if (coast) { src.playbackRate.setTargetAtTime(.02, t, coast); g.gain.setTargetAtTime(0, t + coast * 1.6, coast * .6); src.stop(t + coast * 5) }
     else { src.playbackRate.setTargetAtTime(.3, t, .03); g.gain.setTargetAtTime(0, t + .02, .02); src.stop(t + .16) }
     return p + coast;
   };
+  // tape has no use for anything above 16 kHz, and unpacking at that rate saves a third of the memory
+  S.decode = async blob => new OfflineAudioContext(2, 1, 32000).decodeAudioData(await blob.arrayBuffer());
+
+  // ---- line in: the sound of another browser tab, through the deck ----
+  let line = null;
+  S.lineOpen = async onend => {
+    const o = { video: { width: { max: 320 }, frameRate: { max: 2 } }, audio: { suppressLocalAudioPlayback: true, echoCancellation: false, noiseSuppression: false, autoGainControl: false }, selfBrowserSurface: 'exclude', systemAudio: 'exclude', surfaceSwitching: 'include', monitorTypeSurfaces: 'exclude' };
+    try { if (window.CaptureController) { o.controller = new CaptureController(); o.controller.setFocusBehavior('no-focus-change') } } catch { }
+    const stream = await navigator.mediaDevices.getDisplayMedia(o); if (!stream.getAudioTracks().length) { stream.getTracks().forEach(t => t.stop()); return false }
+    S.lineClose(); const src = ac.createMediaStreamSource(new MediaStream(stream.getAudioTracks())), g = G(.9); chain(src, g, input); const me = line = { stream, g }; stream.getAudioTracks()[0].onended = () => { if (line === me) { S.lineClose(); onend() } }; return true };
+  S.lineClose = () => { if (!line) return; line.g.disconnect(); line.stream.getTracks().forEach(t => { t.onended = null; t.stop() }); line = null };
 
   // ---- mechanical noises ----
   const burst = (d, f, q, amp, len) => {

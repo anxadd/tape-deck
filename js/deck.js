@@ -4,6 +4,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const $ = id => document.getElementById(id), { PI, sin, cos, exp, min, max, abs, floor, sqrt } = Math, TAU = PI * 2;
 const clamp = (v, a = 0, b = 1) => min(b, max(a, v)), mix = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
+const LINE = !!navigator.mediaDevices?.getDisplayMedia && matchMedia('(pointer: fine)').matches; // laptops and PCs only
+const SRC = LINE ? [['tape', 'TAPE', -1.68, .64], ['fm', 'FM', -.97, .64], ['line', 'LINE', -.26, .64]] : [['tape', 'TAPE', -1.5, .92], ['fm', 'FM', -.44, .92]];
 const rnd = (s => () => (s = (s * 16807) % 2147483647) / 2147483647)(4242);
 await Promise.race([Promise.allSettled(['16px Michroma', '16px Marker', '600 16px Barlow'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 4000))]);
 
@@ -99,7 +101,7 @@ const buildCabinet = L => {
   const { PW, PH } = L, off = k => SEC[k].position, H = (k, w, h, r, x, y) => hole(w, h, r, x + off(k).x, y + off(k).y);
   const face = rr(PW, PH, .18), sr = 1.36 * L.spk;
   face.holes.push(H('bay', BAY[2], BAY[3], .22, BAY[0], BAY[1]), H('vuL', VUW, VUH, .16, -VUX, VUY), H('vuR', VUW, VUH, .16, VUX, VUY), H('vfd', 2.66, VUH, .16, 0, VUY),
-    H('keys', 8.9, 2.72, .16, 0, -3.02), H('ctrl', 1.12, .5, .07, -3.72, .06), disc(sr, L.spkL[0], L.spkL[1]), disc(sr, L.spkR[0], L.spkR[1]), ...RACK.map(y => H('rack', 7.86, .64, .08, 0, y)), ...[-3.72, -2.17, -.62].map(x => H('ctrl', 1.36, .5, .07, x, -.84)), H('ctrl', .92, .42, .06, -1.5, .06), H('ctrl', .92, .42, .06, -.44, .06),
+    H('keys', 8.9, 2.72, .16, 0, -3.02), H('ctrl', 1.12, .5, .07, -3.72, .06), disc(sr, L.spkL[0], L.spkL[1]), disc(sr, L.spkR[0], L.spkR[1]), ...RACK.map(y => H('rack', 7.86, .64, .08, 0, y)), ...[-3.72, -2.17, -.62].map(x => H('ctrl', 1.36, .5, .07, x, -.84)), ...SRC.map(([, , x, w]) => H('ctrl', w, .42, .06, x, .06)),
     H('tune', 7.5, .86, .1, -.64, 0), H('tune', 1.06, .6, .08, 3.86, 0), H('util', .95, .42, .06, -.66, .12), H('util', .95, .42, .06, .66, .12));
   mesh(ext(face, .34, .045, 3, 24), M.panel, cabinet);
   for (const s of [-1, 1]) { const m = mesh(new RoundedBoxGeometry(.5, PH + .34, 5.6, 5, .13), woodM, cabinet, s * (PW / 2 + .25), 0, -2.44); if (s > 0) m.rotation.z = PI }
@@ -125,7 +127,7 @@ const buildCabinet = L => {
     at('vuL'); T('LEFT', -VUX, .72, .175, { cond: 1, sp: .05 }); at('vuR'); T('RIGHT', VUX, .72, .175, { cond: 1, sp: .05 }); at('vfd'); T('PEAK SPECTRUM', 0, .72, .175, { cond: 1, sp: .05 });
     at('ctrl'); T('TAPE COUNTER', -4.3, .43, .165, { cond: 1, sp: .03, a: 'left' }); T('RESET', -2.62, .43, .165, { cond: 1, sp: .03 });
     [['CLEAN', -3.72], ['STADIUM', -2.17], ['OLD RADIO', -.62]].forEach(([s, x]) => T(s, x, -1.27, .19, { cond: 1, sp: .03 }));
-    T('TAPE', -1.5, .43, .165, { cond: 1, sp: .03 }); T('FM', -.44, .43, .165, { cond: 1, sp: .03 });
+    for (const [, n, x] of SRC) T(n, x, .43, .165, { cond: 1, sp: .03 });
     for (const [n, y] of [['BASS', .19], ['TREBLE', -.82]]) { for (let i = 0; i <= 10; i++) { const a = (225 - i * 27) * PI / 180, r2 = i === 5 ? .46 : .43; line(.98 + cos(a) * .39, y + sin(a) * .39, .98 + cos(a) * r2, y + sin(a) * r2, i === 5 ? .026 : .014) } T(n, .98, y - .43, .14, { cond: 1, sp: .02 }) }
     // volume scale
     for (let i = 0; i <= 40; i++) { const a = (225 - i * 6.75) * PI / 180, big = i % 4 === 0, r1 = .9, r2 = big ? 1.01 : .955, q = i > 34 ? '#b52b12' : '#1d1a17'; line(3.02 + cos(a) * r1, -.45 + sin(a) * r1, 3.02 + cos(a) * r2, -.45 + sin(a) * r2, big ? .028 : .014, q); if (i % 8 === 0 && i !== 16 && i !== 24 || i === 0) T(String(i / 4), 3.02 + cos(a) * 1.15, -.45 + sin(a) * 1.13, .175, { cond: 1, c: q }) }
@@ -358,7 +360,7 @@ const lampBtn = (sec, id, x, y, w, color, glowColor = color) => {
   P = SEC[sec]; well(w, .42, .7, x, y, -.05); const g = group(P, x, y, 0), m = phy({ color: '#7a4012', roughness: .3, emissive: color, emissiveIntensity: 0, clearcoat: .6, clearcoatRoughness: .15 });
   mesh(new RoundedBoxGeometry(w - .08, .33, .7, 4, .05), M.steel, g, 0, 0, -.1); mesh(new RoundedBoxGeometry(w - .32, .12, .1, 3, .035), m, g, 0, 0, .25, false);
   return { id, g, m, x: 0, v: 0, lamp: 0, held: false, glow: glow(P, x, y, .32, 1.7, glowColor) } };
-const srcBtns = [lampBtn('ctrl', 'tape', -1.5, .06, .92, '#ffb454'), lampBtn('ctrl', 'fm', -.44, .06, .92, '#ffb454')];
+const srcBtns = SRC.map(([id, , x, w]) => lampBtn('ctrl', id, x, .06, w, '#ffb454'));
 const nightBtn = lampBtn('util', 'night', -.66, .12, .95, '#6aa8ff'), sleepBtn = lampBtn('util', 'sleep', .66, .12, .95, '#ffb454');
 
 // ---------- FM tuner: lit dial, red needle, thumbwheel ----------
@@ -455,7 +457,7 @@ try { Object.assign(MEM, JSON.parse(localStorage.getItem('tape-deck') || '{}')) 
 let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('tape-deck', JSON.stringify(MEM)) } catch { } }, 400) };
 
 tapes.forEach(t => { t.pos = 0; t.buf = null; t.angle = [0, 0]; t.seat = 'rack'; t.kind = t.i < 3 ? 'song' : 'empty'; t.other = null });
-const D = { power: false, onAt: 0, run: null, cur: 0, busy: false, queued: null, doorOpen: false, doorA: 0, doorV: 0, speed: 0, motor: 0, count: 0, resetting: false, bat: { x: -1, v: 0 }, reset: { x: 0, v: 0, held: false }, bridge: { x: 0, v: 0 }, pinch: { x: 0, v: 0 }, volume: MEM.volume, knob: MEM.volume, engage: 0, files: [], track: 0, loading: false,
+const D = { power: false, onAt: 0, run: null, cur: 0, busy: false, queued: null, doorOpen: false, doorA: 0, doorV: 0, speed: 0, motor: 0, count: 0, resetting: false, bat: { x: -1, v: 0 }, reset: { x: 0, v: 0, held: false }, bridge: { x: 0, v: 0 }, pinch: { x: 0, v: 0 }, volume: MEM.volume, knob: MEM.volume, engage: 0, track: 0, next: null, seek: null, heard: 0, loading: false,
   src: 'tape', freq: MEM.freq, needle: { x: MEM.freq, v: 0 }, spin: 0, near: 0, msg: null, night: MEM.night, nightV: MEM.night ? 1 : 0, sleep: 0, sleepEnd: 0, rec: null, jam: null, playT: 0 };
 tapes[0].seat = 'door';
 let T = 0, awake = 0, shadowDirty = true, timers = [];
@@ -469,19 +471,25 @@ const tapeIn = () => D.cur !== null && tapes[D.cur].seat === 'door';
 const buffer = t => { if (t.buf || t.i === 3) return t.buf; const side = t.side; Sound.compose(t.i + side, SONGS[t.i][side][1], b => { if (t.side === side) t.buf = b; wake() }); return null };
 const release = (...ids) => { let any = false; for (const id of ids) { const k = key(id); if (k.latched) { k.latched = false; any = true } } return any };
 const autoStop = () => { if (release('rec', 'play', 'rew', 'ff')) { Sound.fx('release'); say('Stopped') } };
-const setSource = s => { if (D.src === s) return; D.src = s; Sound.init(); Sound.fx('button'); if (s === 'fm') release('rec', 'play', 'rew', 'ff', 'pause'); else Sound.fmPower(false); wake(3); say(s === 'fm' ? 'FM radio' : 'Tape') };
+const setSource = s => { if (D.src === s) return; if (D.src === 'line') Sound.lineClose(); if (D.src === 'fm') Sound.fmPower(false); D.src = s; Sound.init(); Sound.fx('button'); if (s !== 'tape') release('rec', 'play', 'rew', 'ff', 'pause'); wake(3); say({ fm: 'FM radio', line: 'Line in', tape: 'Tape' }[s]) };
+const openLine = async () => { // pressing it again picks another tab
+  Sound.init(); if (!D.power) { Sound.fx('deny'); return } Sound.fx('button'); flash('LINE IN', 'PICK A TAB, TICK SHARE AUDIO', 60); let ok;
+  try { ok = await Sound.lineOpen(() => { if (D.src === 'line') { setSource('tape'); flash('UNPLUGGED', 'THE TAB STOPPED SHARING') } }) } catch { D.msg = null; wake(); return }
+  D.msg = null; if (!ok) { flash('NO SOUND', 'TICK "ALSO SHARE TAB AUDIO"', 7); return } if (!D.power) { Sound.lineClose(); return } D.heard = T; setSource('line'); wake(3) };
 
 const press = id => {
   Sound.init(); navigator.vibrate?.(12); wake(2);
   const k = key(id); k.held = true;
+  if (id === 'eject' || id === 'stop') D.seek = null;
   if (id === 'eject') { Sound.fx('eject'); release('rec', 'play', 'rew', 'ff', 'pause'); toggleDoor(); return }
   if (id === 'stop') { if (release('rec', 'play', 'rew', 'ff', 'pause')) Sound.fx('stop'); else Sound.fx('pause'); say('Stopped'); return }
   if (id === 'pause') { k.latched = !k.latched; Sound.fx(k.latched ? 'pause' : 'release'); say(k.latched ? 'Paused' : 'Pause off'); return }
   if (id === 'rec') { startRec(); return }
-  if (D.src === 'fm') setSource('tape');
+  setSource('tape');
   if (D.rec && id === 'play') return;
   Sound.fx(id);
   if (D.cur === null) { flash('NO TAPE', 'PICK A CASSETTE'); return } // safety lever: the key will not latch without a cassette
+  D.seek = null; if (isAlb() && D.run === 'play' && (id === 'ff' || id === 'rew')) seekTo(id === 'ff' ? D.track + 1 : own.pos > 4 ? D.track : max(0, D.track - 1)); // music search: jumps to the next or previous song and plays on
   if (release(...['rec', 'play', 'rew', 'ff'].filter(x => x !== id))) Sound.fx('release');
   k.latched = true; say(NAMES[id] + ', ' + tapes[D.cur].name);
   if (D.doorOpen && !D.busy) toggleDoor(false);
@@ -498,7 +506,7 @@ const next = () => { if (D.queued !== null) { const q = D.queued; D.queued = nul
 const free = async () => { while (D.busy) await wait(.1) };
 const fly = (t, to, dur) => new Promise(r => { t.fly = { to, t: 0, dur, done: () => { t.fly = null; t.seat = to; r() } }; t.seat = 'air'; Sound.fx(to === 'door' ? 'rack' : 'slideOut'); wake(dur + 1) });
 const insert = async i => { // swap cassettes; tapping the one in the deck puts it away
-  Sound.init(); if (D.busy) { D.queued = i; return } D.busy = true; if (D.src === 'fm') setSource('tape');
+  Sound.init(); if (D.busy) { D.queued = i; return } D.busy = true; setSource('tape');
   const again = key('play').latched && !D.rec, old = D.cur; if (release('rec', 'play', 'rew', 'ff')) Sound.fx('release');
   if (!D.doorOpen) { await wait(.14); D.doorOpen = true; Sound.fx('doorOpen'); await wait(.6) }
   const moves = [];
@@ -517,7 +525,7 @@ const flip = async () => {
 };
 const turnOver = t => { const p = t.pos / songLen(t); t.side = t.side === 'A' ? 'B' : 'A'; t.pos = (1 - p) * songLen(t); t.buf = null; t.angle = [0, 0]; t.relabel(SONGS[t.i][t.side][0]); t.wind(1 - p); t.cue = true; buffer(t) }; // the reels swap places, as they do
 
-const setPower = on => { D.power = on; D.onAt = T; Sound.init(); Sound.fx('power'); Sound.setPower(on); if (!on) { release('rec'); Sound.fmPower(false); D.sleep = 0; Sound.setFade(1) } navigator.vibrate?.(8); wake(3); say(on ? 'Power on' : 'Power off') };
+const setPower = on => { D.power = on; D.onAt = T; Sound.init(); Sound.fx('power'); Sound.setPower(on); if (!on) { if (D.src === 'line') setSource('tape'); release('rec'); Sound.fmPower(false); D.sleep = 0; Sound.setFade(1) } navigator.vibrate?.(8); wake(3); say(on ? 'Power on' : 'Power off') };
 const setMode = m => { Sound.init(); Sound.setMode(m); Sound.fx('button'); MEM.mode = m; save(); wake(2); say((m === 'radio' ? 'old radio' : m) + ' sound') };
 const setVolume = v => { const a = floor(D.volume * 20); D.volume = MEM.volume = clamp(v); if (floor(D.volume * 20) !== a) Sound.fx('detent'); Sound.setVolume(D.volume); Sound.fmMix(); save(); wake() };
 const TONE = { bass: bassKnob, treble: trebleKnob };
@@ -535,30 +543,62 @@ const settle = () => { const s = station(D.freq); if (abs(s.f - D.freq) < .26) s
 const radio = dt => {
   spring(D.needle, D.freq, 16, .85, dt); tuneNeedle.position.x = FM_X(D.needle.x); wheel.rotation.y = D.spin;
   const on = D.src === 'fm' && D.power && T - D.onAt > 1.5; if (on !== D.fmOn) { D.fmOn = on; if (Sound.ac) Sound.fmPower(on) }
+  if (D.src === 'line') wake(.6);
   if (on) { const s = station(D.needle.x), off = s.f - D.needle.x, k = exp(-((off / .12) ** 2)); if (abs(off) > .3) Sound.fmTune(null, 0, off); else if (T - (D.tuned || 0) > .3 || k < .01) Sound.fmTune(s, k, off); wake(.6) }
 };
 
 // ---------- tapes of your own: recordings and song files ----------
-const DB = { list: [], ready: new Promise(res => { try { const q = indexedDB.open('tape-deck', 1); q.onupgradeneeded = () => q.result.createObjectStore('recs', { keyPath: 'id' }); q.onsuccess = () => res(q.result); q.onerror = () => res(null) } catch { res(null) } }),
-  async run(mode, fn) { const d = await DB.ready; if (!d) return null; return new Promise((r, j) => { const q = fn(d.transaction('recs', mode).objectStore('recs')); q.onsuccess = () => r(q.result); q.onerror = () => j(q.error) }) },
+const DB = { list: [], ready: new Promise(res => { try { const q = indexedDB.open('tape-deck', 2); q.onupgradeneeded = () => { for (const [n, o] of [['recs', { keyPath: 'id' }], ['tracks', {}]]) if (!q.result.objectStoreNames.contains(n)) q.result.createObjectStore(n, o) }; q.onsuccess = () => res(q.result); q.onerror = () => res(null) } catch { res(null) } }),
+  async run(mode, fn, store = 'recs') { const d = await DB.ready; if (!d) return null; return new Promise((r, j) => { const x = d.transaction(store, mode), q = fn(x.objectStore(store)); q.onerror = () => j(q.error); x.onabort = () => j(x.error); if (mode === 'readonly') q.onsuccess = () => r(q.result); else x.oncomplete = () => r(true) }) },
   async load() { try { DB.list = (await DB.run('readonly', s => s.getAll())) || [] } catch { } DB.list.sort((a, b) => b.id - a.id) },
-  async put(r) { if (!DB.list.includes(r)) DB.list.unshift(r); try { if ((await DB.run('readwrite', s => s.put(r))) === null) return false; navigator.storage?.persist?.().catch(() => { }); return true } catch { return false } },
-  async del(r) { DB.list = DB.list.filter(x => x !== r); try { await DB.run('readwrite', s => s.delete(r.id)) } catch { } } };
+  async put(r) { if (!DB.list.includes(r)) DB.list.unshift(r); try { if ((await DB.run('readwrite', s => { const { files, kept, ...keep } = r; return s.put(keep) })) === null) return false; navigator.storage?.persist?.().catch(() => { }); return true } catch { return false } },
+  async del(r) { DB.list = DB.list.filter(x => x !== r); try { await DB.run('readwrite', s => s.delete(r.id)); if (r.tracks) await DB.run('readwrite', s => s.delete(IDBKeyRange.bound([r.id, 0], [r.id, 1e6])), 'tracks') } catch { } } };
 DB.load();
 const own = tapes[3];
 const load3 = async prep => { await free(); if (D.cur === 3) { await insert(3); await free() } prep(); await insert(3) };
-const blank = () => { own.kind = 'blank'; own.buf = null; own.pos = 0; own.rec = null; own.angle = [0, 0]; own.wind(0); own.relabel('Blank tape') };
-const loadTrack = async i => { const t = own; D.loading = true; D.track = i; t.kind = 'files'; t.buf = null; t.pos = 0; const f = D.files[i]; t.relabel(f.name.replace(/\.[^.]+$/, '')); wake();
-  try { const b = await Sound.ac.decodeAudioData(await f.arrayBuffer()); if (D.files[i] === f) t.buf = b } catch { t.relabel("Can't play this file"); flash("CAN'T PLAY IT", 'TRY ANOTHER FILE'); autoStop() } D.loading = false; wake() };
-const loadRec = r => load3(async () => { own.kind = 'rec'; own.rec = r; own.pos = 0; own.buf = null; own.relabel(r.name); D.loading = true; D.autoplay = true; try { own.buf = await Sound.ac.decodeAudioData(await r.blob.arrayBuffer()) } catch { flash("CAN'T PLAY IT") } D.loading = false });
+const blank = () => { drop3(); own.kind = 'blank'; own.buf = null; own.pos = 0; own.rec = own.album = null; own.angle = [0, 0]; own.wind(0); own.relabel('Blank tape') };
+// ---------- albums: many songs on one tape, unpacked one at a time ----------
+const isAlb = () => D.cur === 3 && own.kind === 'album', tracks = () => own.album.tracks, startOf = n => tracks().slice(0, n).reduce((s, t) => s + t.dur, 0), albumLen = () => startOf(1e9);
+const songBlob = async (al, n) => al.files?.[n] || DB.run('readonly', s => s.get([al.id, n]), 'tracks');
+const unpack = async (al, n) => { const tr = al.tracks[n], blob = await songBlob(al, n); if (!blob) throw Error('missing'); if (tr.dur > 600) return { duration: tr.dur, url: URL.createObjectURL(blob) }; const buf = await Sound.decode(blob); tr.dur = buf.duration; return buf };
+const drop3 = () => { if (own.buf?.url) URL.revokeObjectURL(own.buf.url); if (D.next?.buf?.url) URL.revokeObjectURL(D.next.buf.url); own.buf = null; D.next = null };
+const openSong = async () => { const al = own.album, n = D.track; if (D.loading === al.id + ':' + n) return; const tok = D.loading = al.id + ':' + n;
+  try { const buf = await unpack(al, n); if (own.album === al && D.track === n && !own.buf) { own.buf = buf; own.pos = min(own.pos, max(0, buf.duration - .1)) } }
+  catch { if (own.album === al && D.track === n) { al.tracks[n].bad = true; flash("CAN'T PLAY IT", al.tracks[n].name.toUpperCase()); const k = al.tracks.findIndex((t, i) => i > n && !t.bad); if (k > 0) { D.track = k; own.pos = 0 } else autoStop() } }
+  if (D.loading === tok) D.loading = false; wake() };
+const prefetch = () => { const al = own.album, n = D.track + 1; if (D.next || !al.tracks[n] || al.tracks[n].bad) return; const me = D.next = { n, buf: null }; unpack(al, n).then(buf => { if (D.next === me && own.album === al) { me.buf = buf; if (D.run === 'play') Sound.queue(buf) } }, () => { al.tracks[n].bad = true }) };
+const seekTo = n => { const L = albumLen(), to = min(startOf(n), L), from = startOf(D.track) + own.pos; D.seek = { to, dir: to >= from ? 1 : -1, n: min(n, tracks().length - 1), v: max(20, abs(to - from) / .7), end: n >= tracks().length } };
+const setSong = (n, pos = 0) => { if (n !== D.track || !own.buf) { drop3(); D.track = n } own.pos = pos };
+const playAlbum = (al, n = 0) => {
+  if (own.album === al && isAlb() && D.power && !D.busy && !D.doorOpen && D.src === 'tape') { release('pause'); if (D.run === 'play' && n === D.track && own.pos < 2) return; seekTo(n); const id = D.seek.dir > 0 ? 'ff' : 'rew'; release('play', 'rew', 'ff'); key(id).latched = true; Sound.fx(id); return }
+  return load3(() => { drop3(); Object.assign(own, { kind: 'album', album: al, rec: null, angle: [0, 0] }); D.track = n; own.pos = 0; own.relabel(al.name); own.wind(startOf(n) / albumLen()); D.autoplay = true; if (Sound.ac) openSong() }) };
+
+// song names and order from the tags inside the files, when they have them
+const readTag = async f => { const out = { title: '', album: '', no: 0 }; try {
+  const hd = new DataView(await f.slice(0, 10).arrayBuffer()); if (hd.byteLength < 10 || hd.getUint32(0) >>> 8 !== 0x494433) return out; const v = hd.getUint8(3), syn = (d, o) => d.getUint8(o) << 21 | d.getUint8(o + 1) << 14 | d.getUint8(o + 2) << 7 | d.getUint8(o + 3);
+  if (v < 3) return out; const d = new DataView(await f.slice(10, 10 + min(syn(hd, 6), 2e6)).arrayBuffer()); let o = 0;
+  while (o + 10 < d.byteLength) { const id = String.fromCharCode(d.getUint8(o), d.getUint8(o + 1), d.getUint8(o + 2), d.getUint8(o + 3)), n = v === 4 ? syn(d, o + 4) : d.getUint32(o + 4); if (!/^[A-Z0-9]{4}$/.test(id) || n < 1 || o + 10 + n > d.byteLength) break;
+    const k = { TIT2: 'title', TALB: 'album', TRCK: 'no' }[id]; if (k) { const e = d.getUint8(o + 10), s = new TextDecoder(['windows-1252', 'utf-16', 'utf-16be', 'utf-8'][e] || 'utf-8').decode(new Uint8Array(d.buffer, o + 11, n - 1)).replace(/\0+$/, '').trim(); out[k] = k === 'no' ? parseInt(s) || 0 : s } o += 10 + n } } catch { } return out };
+const lengthOf = f => new Promise(r => { const e = new Audio(), u = URL.createObjectURL(f), end = v => { clearTimeout(q); URL.revokeObjectURL(u); r(v) }, q = setTimeout(() => end(0), 6000); e.preload = 'metadata'; e.onloadedmetadata = () => end(isFinite(e.duration) ? e.duration : 0); e.onerror = () => end(0); e.src = u });
+const importSongs = async files => {
+  files = files.filter(f => /^audio\//.test(f.type) || /\.(mp3|m4a|aac|ogg|opus|flac|wav|webm)$/i.test(f.name)); if (!files.length) { flash("CAN'T PLAY IT", 'PICK SONG FILES'); return }
+  const bare = f => f.name.replace(/\.[^.]+$/, ''), tags = await Promise.all(files.map(readTag)), items = files.map((f, i) => ({ f, ...tags[i] })), numbered = items.every(x => x.no) && new Set(items.map(x => x.no)).size === items.length;
+  items.sort((x, y) => numbered ? x.no - y.no : x.f.name.localeCompare(y.f.name, undefined, { numeric: true })); await Promise.all(items.slice(0, 1).map(async x => x.dur = await lengthOf(x.f)));
+  const same = items[0].album && items.every(x => x.album === items[0].album), al = { id: Date.now(), kind: 'album', name: items.length === 1 ? items[0].title || bare(items[0].f) : same ? items[0].album : 'Album ' + (1 + DB.list.filter(x => x.kind === 'album').length), files: items.map(x => x.f), tracks: items.map(x => ({ name: x.title || bare(x.f), dur: x.dur || x.f.size / 24000 })) };
+  DB.list.unshift(al); playAlbum(al);
+  // the first song is already on its way; measure and store the rest behind it
+  for (let i = 1; i < items.length; i++) { const s = await lengthOf(items[i].f); if (s && !(own.album === al && D.track >= i && own.buf)) al.tracks[i].dur = s }
+  try { if ((await DB.run('readonly', s => s.count())) === null) throw 0; for (let i = 0; i < items.length; i++) { if (!DB.list.includes(al)) break; await DB.run('readwrite', s => s.put(items[i].f, [al.id, i]), 'tracks') } if (DB.list.includes(al)) { if (!await DB.put(al)) throw 0; al.kept = true; if (!D.jam) flash('SAVED', al.name.toUpperCase()) } else await DB.del(al) }
+  catch { al.kept = false; try { await DB.run('readwrite', s => s.delete(IDBKeyRange.bound([al.id, 0], [al.id, 1e6])), 'tracks') } catch { } flash('NOT SAVED', 'PLAYS NOW, BUT NO ROOM TO KEEP IT', 7) } };
+const loadRec = r => load3(async () => { drop3(); own.album = null; own.kind = 'rec'; own.rec = r; own.pos = 0; own.buf = null; own.relabel(r.name); D.loading = true; D.autoplay = true; try { own.buf = await Sound.decode(r.blob) } catch { flash("CAN'T PLAY IT") } D.loading = false });
 const picker = $('file');
-picker.onchange = () => { if (!picker.files.length) return; Sound.init(); D.files = [...picker.files]; picker.value = ''; closeDrawer(); load3(() => { loadTrack(0); D.autoplay = true }) };
+picker.onchange = () => { if (!picker.files.length) return; Sound.init(); const f = [...picker.files]; picker.value = ''; closeDrawer(); importSongs(f) };
 
 const startRec = async () => {
   if (!D.power) { Sound.fx('deny'); return }
   if (D.rec || D.asking) return; Sound.fx('rec'); let stream; D.asking = true; flash('MIC', 'ALLOW THE MICROPHONE', 30);
   try { stream = await Sound.recOpen() } catch { D.asking = false; Sound.fx('release'); flash('NO MIC', 'MICROPHONE IS BLOCKED HERE', 6); return }
-  D.msg = null; if (D.src === 'fm') setSource('tape'); release('play', 'rew', 'ff', 'pause'); await free();
+  D.msg = null; setSource('tape'); release('play', 'rew', 'ff', 'pause'); await free();
   if (D.cur !== 3 || own.kind !== 'blank' || D.doorOpen) await load3(blank); await free();
   D.asking = false; if (!D.power) { stream.getTracks().forEach(t => t.stop()); return }
   D.rec = { stream, on: false }; Sound.fx('play'); key('rec').latched = key('play').latched = true; say('Recording');
@@ -577,15 +617,16 @@ const mmss = s => floor(s / 60) + ':' + String(Math.round(s) % 60).padStart(2, '
 const showDrawer = () => {
   $('dt').textContent = 'Your tapes'; din.replaceChildren(
     el('button', { className: 'big', onclick: () => { closeDrawer(); press('rec'); setTimeout(lift, 150) } }, 'Record on a blank tape', el('small', {}, D.power ? 'Uses your microphone' : 'Switch the power on first')),
-    el('button', { className: 'big', onclick: () => { Sound.init(); picker.click() } }, 'Load songs from this device', el('small', {}, 'They stay on your device')),
-    DB.list.length ? el('ul', { className: 'recs' }, ...DB.list.map(r => { const del = el('button', { className: 's' }, 'Delete'); del.onclick = async () => { if (del.textContent === 'Delete') { del.textContent = 'Tap again to delete'; return } if (own.rec === r) { if (D.cur === 3) autoStop(); blank() } await DB.del(r); showDrawer() };
-      return el('li', {}, el('button', { className: 't', onclick: () => { Sound.init(); closeDrawer(); loadRec(r) } }, el('b', {}, r.name), el('span', {}, mmss(r.dur))), el('button', { className: 's', onclick: () => nameTape(r) }, 'Rename'), el('button', { className: 's', onclick: () => saveOut(r) }, 'Save a copy'), del) }))
-      : el('p', { className: 'empty' }, 'No recordings yet.'));
+    el('button', { className: 'big', onclick: () => { Sound.init(); picker.click() } }, 'Add an album or songs', el('small', {}, 'Pick as many files as you like. Kept in the app, never uploaded')),
+    DB.list.length ? el('ul', { className: 'recs' }, ...DB.list.map(r => { const del = el('button', { className: 's' }, 'Delete'); del.onclick = async () => { if (del.textContent === 'Delete') { del.textContent = 'Tap again to delete'; return } if (own.rec === r || own.album === r) { if (D.cur === 3) autoStop(); D.seek = null; blank() } await DB.del(r); showDrawer() };
+      const alb = r.kind === 'album', list = alb && el('ol', { hidden: true }, ...r.tracks.map((t, i) => el('li', {}, el('button', { onclick: () => { Sound.init(); closeDrawer(); playAlbum(r, i) } }, el('span', {}, t.name), el('span', {}, mmss(t.dur)))))), songs = alb && el('button', { className: 's' }, 'Songs'); if (alb) { songs.setAttribute('aria-expanded', 'false'); songs.onclick = () => { list.hidden = !list.hidden; songs.setAttribute('aria-expanded', String(!list.hidden)) } }
+      return el('li', {}, el('button', { className: 't', onclick: () => { Sound.init(); closeDrawer(); alb ? playAlbum(r) : loadRec(r) } }, el('b', {}, r.name), el('span', {}, alb ? r.tracks.length + (r.tracks.length > 1 ? ' songs' : ' song') : mmss(r.dur))), ...(alb ? [songs] : []), el('button', { className: 's', onclick: () => nameTape(r) }, 'Rename'), ...(alb ? [] : [el('button', { className: 's', onclick: () => saveOut(r) }, 'Save a copy')]), del, ...(alb ? [list] : [])) }))
+      : el('p', { className: 'empty' }, 'Nothing here yet.'));
   if (!drawer.open) drawer.showModal();
 };
 const nameTape = (r, fresh) => {
   $('dt').textContent = fresh ? 'Name this tape' : 'Rename tape'; const inp = el('input', { value: r.name, maxLength: 40, enterKeyHint: 'done' }); inp.setAttribute('aria-label', 'Tape name');
-  const done = () => { r.name = inp.value.trim() || r.name; DB.put(r); if (own.rec === r) { own.relabel(r.name); wake() } fresh ? closeDrawer() : showDrawer() };
+  const done = () => { r.name = inp.value.trim() || r.name; if (r.kind !== 'album' || r.kept !== false && (r.kept || !r.files)) DB.put(r); if (own.rec === r || own.album === r) { own.relabel(r.name); wake() } fresh ? closeDrawer() : showDrawer() };
   inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done() } }; din.replaceChildren(inp, el('button', { className: 'big', onclick: done }, 'Write it on the label'));
   if (r.kept === false) din.append(el('p', { className: 'empty' }, "This browser won't store it. It will be gone when you close the page.")); if (!drawer.open) drawer.showModal(); inp.focus(); inp.select();
 };
@@ -615,34 +656,43 @@ const setRun = want => {
   if (want === 'rew' || want === 'ff') Sound.wind(want === 'ff' ? 1 : -1);
   if (want === 'play' || want === 'rec') D.started = false;
 };
-const ended = () => { const t = tapes[D.cur]; if (!t) return; t.pos = t.buf ? t.buf.duration : 0; D.run = null; if (D.cur === 3 && own.kind === 'files' && D.track < D.files.length - 1) loadTrack(D.track + 1); else autoStop() };
+const ended = queued => { const t = tapes[D.cur]; if (!t) return;
+  if (isAlb() && tracks()[D.track + 1]) { // on to the next song, already rolling if it was ready in time
+    const nx = D.next, old = own.buf; D.next = null; D.track++; own.pos = 0; own.buf = nx?.buf || null; if (old?.url) URL.revokeObjectURL(old.url); if (!queued) { if (own.buf) Sound.start(own.buf, 0, ended, true); else D.run = null } wake(); return }
+  t.pos = t.buf ? t.buf.duration : 0; D.run = null; autoStop() };
 const transport = dt => {
   const t = D.cur !== null ? tapes[D.cur] : null, ready = t && tapeIn() && !t.flip && D.doorA < .02 && !D.doorOpen, b = t && Sound.ac ? buffer(t) : null;
-  const lat = D.src === 'fm' ? null : key('rec').latched ? 'rec' : ['play', 'rew', 'ff'].find(k => key(k).latched), on = D.power && T - D.onAt > 1.7 && ready && !!lat; // the motor waits until the supply has warmed up
+  const lat = D.src !== 'tape' ? null : key('rec').latched ? 'rec' : ['play', 'rew', 'ff'].find(k => key(k).latched), on = D.power && T - D.onAt > 1.7 && ready && !!lat; // the motor waits until the supply has warmed up
   if (D.power && lat && T - D.onAt < 2) wake();
   if (D.rec && !key('rec').latched) finishRec();
-  let want = !on ? null : lat === 'rec' ? (D.rec && !key('pause').latched ? 'rec' : null) : b ? (lat === 'play' ? (key('pause').latched ? null : 'play') : lat) : null;
-  if (on && lat !== 'rec' && t.i === 3 && !t.buf && !D.loading && !D.busy) { autoStop(); flash('BLANK TAPE', 'PRESS REC TO USE IT') }
+  const alb = !!t && isAlb(), P = alb ? startOf(D.track) + t.pos : t?.pos, L = alb ? albumLen() : b?.duration, last = !alb || D.track === tracks().length - 1;
+  if (alb && on && lat === 'play' && !D.seek && !key('pause').latched && D.run !== 'play' && P >= L - .2) D.auto = true;
+  if (alb && !b && on && lat === 'play' && !D.loading && !D.auto) openSong();
+  let want = !on ? null : lat === 'rec' ? (D.rec && !key('pause').latched ? 'rec' : null) : b || alb && lat !== 'play' ? (lat === 'play' ? (key('pause').latched ? null : 'play') : lat) : null;
+  if (on && !alb && lat !== 'rec' && t.i === 3 && !t.buf && !D.loading && !D.busy) { autoStop(); flash('BLANK TAPE', 'PRESS REC TO USE IT') }
   // PLAY at the end of a tape rewinds it first, then plays
   // (a freshly turned side is also taken back to its start)
-  if (t?.cue && (want === 'rew' || want === 'ff')) t.cue = false; if (want === 'play' && D.run !== 'play' && (t.cue || t.pos >= b.duration - .03)) { t.cue = false; D.auto = true } if (want !== 'play' || t.pos <= 0) D.auto = false; const back = D.auto; if (back) want = 'rew';
-  if (want === 'rew' && !back && t.pos <= 0 || want === 'ff' && b && t.pos >= b.duration) { want = null; autoStop() }
+  if (t?.cue && (want === 'rew' || want === 'ff')) t.cue = false; if (want === 'play' && D.run !== 'play' && (t.cue || last && t.pos >= b.duration - .03)) { t.cue = false; D.auto = true } if (want !== 'play' && !(D.auto && alb && lat === 'play') || P <= 0) D.auto = false; const back = D.auto; if (back && on && lat === 'play') want = 'rew';
+  if (!D.seek && (want === 'rew' && !back && P <= 0 || want === 'ff' && P >= L)) { want = null; autoStop() }
   if (want !== D.run) setRun(want);
   if (D.run === 'play' && !D.started && T - D.engage > .2) { D.started = true; Sound.setWear(wearOf(t)); Sound.start(b, t.pos, ended) }
   if (D.run === 'rec' && !D.started && T - D.engage > .45) { D.started = true; if (D.rec.on) Sound.recPause(false); else { D.rec.on = true; Sound.recStart(D.rec.stream) } }
   D.motor = on ? 1 : 0; const rec = D.run === 'rec', rolling = (D.run === 'play' || rec) && D.started;
   if (D.sm !== `${on}${rolling}${rec}${Sound.mode}`) { D.sm = `${on}${rolling}${rec}${Sound.mode}`; Sound.setMotor(on && !rec, rolling && !rec) } // quiet motor while the mic is open
-  const target = rolling ? 1 : D.run === 'ff' ? 14 : D.run === 'rew' ? -14 : 0, tau = rolling ? .06 : target ? .38 : D.power ? .09 : .32;
+  const fast = D.seek ? D.seek.v : alb ? min(max(14, L / 9), 14 + (T - D.engage) ** 2 * 25) : 14, target = rolling ? 1 : D.run === 'ff' ? fast : D.run === 'rew' ? -fast : 0, tau = rolling ? .06 : target ? .38 : D.power ? .09 : .32;
   D.speed += (target - D.speed) * (1 - exp(-dt / tau)); if (abs(D.speed) < .002 && !target) D.speed = 0;
   D.capV = (D.capV || 0) + (D.motor - (D.capV || 0)) * (1 - exp(-dt / .25));
-  if (t && (t.buf || rec)) {
+  if (D.seek && (D.run === 'ff' || D.run === 'rew') && D.seek.dir * (P + D.speed * dt - D.seek.to) >= 0) { // found the gap before the song: drop back into play
+    const s = D.seek; D.seek = null; D.speed = 0; release('ff', 'rew'); if (s.end) { setSong(tracks().length - 1, tracks().at(-1).dur); Sound.fx('release') } else { setSong(s.n); key('play').latched = true; Sound.fx('play'); flash('SONG ' + (s.n + 1), tracks()[s.n].name.toUpperCase(), 2.5) } }
+  if (t && (t.buf || rec || alb)) {
     if (rec) { if (rolling) t.pos += dt; if (t.pos > 600) { autoStop(); flash('END OF TAPE') } }
-    else if (rolling) { const p = Sound.pos(); if (p !== null) t.pos = p;
+    else if (rolling) { const p = Sound.pos(); if (p !== null) t.pos = p; if (alb && b && b.duration - t.pos < 30) prefetch(); if (D.next?.buf) Sound.queue(D.next.buf);
       if (t.i < 3) { const k = wearKey(t); MEM.wear[k] = (MEM.wear[k] || 0) + dt; D.playT += dt; if (D.playT > (D.wearSaved || 0) + 10) { D.wearSaved = D.playT; save() } if (D.playT > 150 && Math.random() < dt * (.0005 + wearOf(t) * .0012)) chew() } }
+    else if (D.speed && alb) { let q = clamp(P + D.speed * dt, 0, L), n = 0; while (n < tracks().length - 1 && q >= tracks()[n].dur) q -= tracks()[n++].dur; setSong(n, q) }
     else if (D.speed) t.pos = clamp(t.pos + D.speed * dt, 0, t.buf.duration);
-    t.wind(t.pos / (t.i === 3 ? max(120, t.buf ? t.buf.duration : t.pos * 1.05) : t.buf.duration));
-    if (D.speed) { const lin = 3.6 * D.speed * dt; t.angle[0] -= lin / t.rL; t.angle[1] -= lin / t.rR; t.reels.forEach((r, i) => { r.r.rotation.z = t.angle[i]; const w = abs(3.6 * D.speed / (i ? t.rR : t.rL)); r.bl.material.opacity = clamp((w - 14) / 18) * .72 });
-      D.count += lin / t.rR / TAU; spindles.forEach((s, i) => s.rotation.z = t.angle[i]) } else t.reels.forEach(r => r.bl.material.opacity = 0);
+    t.wind(alb ? clamp((startOf(D.track) + t.pos) / albumLen()) : t.pos / (t.i === 3 ? max(120, t.buf ? t.buf.duration : t.pos * 1.05) : t.buf.duration));
+    if (D.speed) { const vis = clamp(D.speed, -16, 16), lin = 3.6 * vis * dt; t.angle[0] -= lin / t.rL; t.angle[1] -= lin / t.rR; t.reels.forEach((r, i) => { r.r.rotation.z = t.angle[i]; const w = abs(3.6 * vis / (i ? t.rR : t.rL)); r.bl.material.opacity = clamp((w - 14) / 18) * .72 });
+      D.count += 3.6 * D.speed * dt / t.rR / TAU; spindles.forEach((s, i) => s.rotation.z = t.angle[i]) } else t.reels.forEach(r => r.bl.material.opacity = 0);
   }
   if (D.capV > .002) { capstans.forEach(c => c.rotation.z -= D.capV * 38 * dt); if (D.pinch.x > .9) pinch.forEach(p => p.r.rotation.z += D.capV * 9 * dt); wake(.4) }
   if (D.run || D.speed) wake(.6);
@@ -696,15 +746,17 @@ const panel = () => {
   if (D.msg && T < D.msg.until) { wake(.3); return [D.msg.text, '', D.msg.foot] } D.msg = null;
   if (D.jam) return ['TAPE JAM', '', D.jam.stage === 'wind' ? 'TURN THE PENCIL TO WIND IT IN' : ''];
   if (D.src === 'fm') { const st = Sound.fmState, s = station(D.freq); return ['FM', D.freq.toFixed(1), { ok: s.n, direct: s.n, tuning: 'TUNING...', none: s.n + ' IS OFF AIR', tap: 'TAP THE DIAL', static: D.power ? 'TURN THE DIAL' : '' }[st] || ''] }
+  if (D.src === 'line') return ['LINE IN', '', T - D.heard > 5 ? 'PRESS PLAY IN THE OTHER TAB' : 'FROM YOUR OTHER TAB'];
   const t = D.cur !== null ? tapes[D.cur] : null, p = floor(t ? t.pos : 0), time = floor(p / 60) + ':' + String(p % 60).padStart(2, '0');
   if (D.busy) return ['LOAD', time, '']; if (D.doorOpen) return [t ? 'OPEN' : 'NO TAPE', '', t ? t.i < 3 ? 'TAP THE TAPE FOR SIDE ' + (t.side === 'A' ? 'B' : 'A') : '' : 'PICK A CASSETTE']; if (!t) return ['NO TAPE', '', 'PICK A CASSETTE'];
+  if (isAlb() && !(D.loading && !own.buf)) { const s = (D.track + 1) + '/' + tracks().length + '  ' + tracks()[D.track].name.toUpperCase(); return [key('pause').latched && key('play').latched ? 'PAUSE' : D.seek ? 'SEARCH' : { play: 'PLAY', ff: 'F.FWD', rew: 'REW' }[D.run] || 'STOP', time, tracks().length > 1 || D.run ? s : ''] }
   if (D.loading) return ['WAIT', time, '']; if (key('pause').latched && (key('play').latched)) return [key('rec').latched ? 'REC PAUSE' : 'PAUSE', time, '']; if (D.run === 'rec') return ['\u25CF REC', time, 'SPEAK UP'];
   return [{ play: 'PLAY', ff: 'F.FWD', rew: 'REW' }[D.run] || 'STOP', time, ''] };
 const signals = dt => {
   const live = Sound.ac && Sound.ac.state === 'running';
   runLamps(dt);
   let level = 0;
-  vus.forEach((m, i) => { let f = 0; if (live && D.power && LAMPS[i ? 'vuR' : 'vuL'].v > .1) { Sound.an[i].getFloatTimeDomainData(wave); let s = 0; for (const x of wave) s += x * x; f = sqrt(s / 1024) * 5.6; if (f > .7) f = .7 + (f - .7) * .4; f = min(1.05, f) } level += f / 2;
+  vus.forEach((m, i) => { let f = 0; if (live && D.power && LAMPS[i ? 'vuR' : 'vuL'].v > .1) { Sound.an[i].getFloatTimeDomainData(wave); let s = 0; for (const x of wave) s += x * x; f = sqrt(s / 1024) * 5.6; if (f > .02) D.heard = T; if (f > .7) f = .7 + (f - .7) * .4; f = min(1.05, f) } level += f / 2;
     const o = m.o || (m.o = { x: 0, v: 0 }), n = 4, h = dt / n; for (let j = 0; j < n; j++) { o.v += (182 * (f - o.x) - 2 * .8 * 13.5 * o.v) * h; o.x += o.v * h; if (o.x < -.01) { o.x = -.01; o.v *= -.25 } } if (abs(o.v) > .003) wake(.4);
     const a = -VUA(o.x); m.n.rotation.z = a; m.sh.rotation.z = a; const b = LAMPS[i ? 'vuR' : 'vuL'].v, L = .065 + b * (1.08 - level * .05); m.faceM.color.setRGB(L, L * mix(.62, .97, b), L * mix(.36, .92, b)) });
   // lamps
@@ -744,7 +796,7 @@ hit('head', 1.7, 1.5, .8, 3.0, 9.98, .5, { power: 1, down: () => setPower(!D.pow
 hit('ctrl', 2.2, 2.1, .8, 3.02, -.45, .4, { knob: true });
 hit('ctrl', 1.1, .95, .5, .98, .12, .2, { tone: 'bass' }); hit('ctrl', 1.1, .95, .5, .98, -.86, .2, { tone: 'treble' });
 const btnHit = (sec, b, w, x, y, fn) => hit(sec, w, .85, .5, x, y, .1, { down: () => { b.held = true; fn() }, up: () => { b.held = false; wake() } });
-btnHit('ctrl', srcBtns[0], 1.05, -1.5, .16, () => { setSource('tape'); if (!D.power) Sound.fx('button') }); btnHit('ctrl', srcBtns[1], 1.05, -.44, .16, () => { setSource('fm'); if (!D.power) Sound.fx('button') });
+srcBtns.forEach((b, i) => btnHit('ctrl', b, LINE ? .71 : 1.05, SRC[i][2], .16, () => { if (b.id === 'line') return openLine(); setSource(b.id); if (!D.power) Sound.fx('button') }));
 btnHit('util', nightBtn, 1.28, -.66, 0, () => setNight(!D.night)); btnHit('util', sleepBtn, 1.28, .66, 0, nextSleep);
 hit('tune', 7.5, .98, .4, -.64, 0, 0, { dial: 1 }); hit('tune', 1.3, .98, .4, 3.86, 0, .1, { wheel: 1 });
 RACK.forEach((y, i) => hit('rack', 8.6, .73, .4, 0, y, 0, { tap: () => pickTape(i) }));
@@ -773,7 +825,7 @@ const btn = (label, fn) => { const b = document.createElement('button'); b.textC
 for (const [id, n] of [['play', 'Play'], ['rec', 'Record'], ['pause', 'Pause'], ['stop', 'Stop'], ['rew', 'Rewind'], ['ff', 'Fast forward'], ['eject', 'Eject']]) btn(n, () => { press(id); setTimeout(lift, 140) });
 ['Night Drive', 'Sunny Side', 'Rainy Day', 'Your tapes'].forEach((n, i) => btn(n, () => pickTape(i)));
 ['clean', 'stadium', 'radio'].forEach(m => btn(m[0].toUpperCase() + m.slice(1) + ' sound', () => setMode(m)));
-btn('Volume down', () => { Sound.init(); setVolume(D.volume - .1) }); btn('Volume up', () => { Sound.init(); setVolume(D.volume + .1) }); btn('Power', () => setPower(!D.power)); btn('Turn the cassette over', async () => { if (!D.doorOpen) await toggleDoor(true); await flip(); await toggleDoor(false) }); btn('Tape', () => setSource('tape')); btn('FM radio', () => setSource('fm')); btn('Next station', () => { const s = STATIONS.find(x => x.f > D.freq + .05) || STATIONS[0]; setFreq(s.f) });
+btn('Volume down', () => { Sound.init(); setVolume(D.volume - .1) }); btn('Volume up', () => { Sound.init(); setVolume(D.volume + .1) }); btn('Power', () => setPower(!D.power)); btn('Turn the cassette over', async () => { if (!D.doorOpen) await toggleDoor(true); await flip(); await toggleDoor(false) }); btn('Tape', () => setSource('tape')); btn('FM radio', () => setSource('fm')); if (LINE) btn('Line in from another tab', openLine); btn('Next station', () => { const s = STATIONS.find(x => x.f > D.freq + .05) || STATIONS[0]; setFreq(s.f) });
 for (const k of ['bass', 'treble']) for (const [w, d] of [['less', -.1], ['more', .1]]) btn(k[0].toUpperCase() + k.slice(1) + ' ' + w, () => { Sound.init(); setTone(k, MEM[k] + d) });
 btn('Night mode', () => setNight(!D.night)); btn('Sleep timer', nextSleep); btn('Wind the jammed tape', () => crank(1)); btn('Reset counter', () => { doReset(); setTimeout(() => D.reset.held = false, 140) });
 
@@ -823,5 +875,5 @@ const loop = now => {
 };
 step(.001); draw(); $('msg').remove();
 setInterval(() => { checkSleep(); if (document.hidden && Sound.ac) for (let i = 0; i < 20; i++) step(.05) }, 1000); // keeps the timer and tape honest with the screen off
-window.deck = { D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
+window.deck = { importSongs, playAlbum, openLine,  D, MEM, DB, chew, crank, flip, setNight, setSleep, setSource, setFreq, setTone, own, checkSleep, showDrawer, startRec, tapes, step, draw, press, lift, insert, toggleDoor, setMode, setPower, keys, look, Sound, renderer, get res() { return dpr }, get tier() { return tier }, LAMPS, get layout() { return LAY }, where: at, get state() { return { T, awake, asleep } } };
 if (!window.manualClock) requestAnimationFrame(t => { last = t; loop(t) });

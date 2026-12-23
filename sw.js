@@ -1,6 +1,6 @@
 // Keeps the whole app on the device so it opens offline.
 // The version changes with every release, which makes the app fetch a complete new copy.
-const CACHE = 'tape-deck-ade505a652';
+const CACHE = 'tape-deck-17c2a57c5f';
 const FILES = ['./', 'manifest.webmanifest', 'js/audio.js', 'js/deck.js', 'vendor/three/three.module.js', 'vendor/three/three.core.js',
   'vendor/three/addons/geometries/RoundedBoxGeometry.js', 'vendor/three/addons/utils/BufferGeometryUtils.js',
   'fonts/michroma-latin-400-normal.woff2', 'fonts/permanent-marker-latin-400-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2',
