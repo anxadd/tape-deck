@@ -1,3 +1,4 @@
+import { backButton } from './back.js';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -767,6 +768,10 @@ const nameTape = (r, fresh) => {
 };
 const saveOut = async r => { const ext = /mp4/.test(r.blob.type) ? 'm4a' : /ogg/.test(r.blob.type) ? 'ogg' : 'webm', f = new File([r.blob], r.name.replace(/[^\p{L}\p{N} ._-]/gu, '') + '.' + ext, { type: r.blob.type }); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return } catch (e) { if (e.name === 'AbortError') return } } const a = el('a', { href: URL.createObjectURL(f), download: f.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000) };
 $('dclose').onclick = closeDrawer; drawer.onclick = e => { if (e.target === drawer) closeDrawer() }; drawer.onclose = () => { canvas.focus?.(); wake() };
+// back swipe: a sheet opened from the tape list goes back to the list, then the drawer closes
+const inner = () => drawer.open && /^(New mixtape|Edit mixtape|Rename tape)$/.test($('dt').textContent);
+drawer.oncancel = e => { if (e.target === drawer && inner()) { e.preventDefault(); showDrawer() } };
+backButton(() => [drawer.open && closeDrawer, inner() && showDrawer].filter(Boolean), [drawer, $('dt')]);
 const pickTape = i => i === 3 ? (Sound.init(), showDrawer()) : insert(i);
 
 // ---------- wear, and the day the deck eats a tape ----------
