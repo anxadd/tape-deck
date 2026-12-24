@@ -695,7 +695,7 @@ folderPick.onchange = () => { if (!folderPick.files.length) return; Sound.init()
 const startRec = async () => {
   if (!D.power) { Sound.fx('deny'); return }
   if (D.rec || D.asking) return; Sound.fx('rec'); let stream; D.asking = true; D.recOff = false; flash('MIC', 'ALLOW THE MICROPHONE', 30);
-  try { stream = await Sound.recOpen() } catch { D.asking = false; Sound.fx('release'); flash('NO MIC', 'MICROPHONE IS BLOCKED HERE', 6); return }
+  try { stream = await Sound.recOpen() } catch (e) { D.asking = false; Sound.fx('release'); const n = e?.name; flash(...(n === 'NotFoundError' || n === 'OverconstrainedError' ? ['NO MIC', 'NO MICROPHONE FOUND'] : n === 'NotReadableError' || n === 'AbortError' ? ['MIC BUSY', 'ANOTHER APP IS USING IT'] : ['MIC BLOCKED', 'ALLOW IT IN THE SITE SETTINGS']), 6); return }
   D.msg = null; setSource('tape'); release('play', 'rew', 'ff', 'pause'); await free();
   if (D.cur !== 3 || own.kind !== 'blank' || D.doorOpen) await load3(blank); await free();
   D.asking = false; if (!D.power || D.recOff) { stream.getTracks().forEach(t => t.stop()); return }
@@ -767,7 +767,9 @@ const nameTape = (r, fresh) => {
   if (r.kept === false) din.append(el('p', { className: 'empty' }, "This browser won't store it. It will be gone when you close the page.")); if (!drawer.open) drawer.showModal(); inp.focus(); inp.select();
 };
 const saveOut = async r => { const ext = /mp4/.test(r.blob.type) ? 'm4a' : /ogg/.test(r.blob.type) ? 'ogg' : 'webm', f = new File([r.blob], r.name.replace(/[^\p{L}\p{N} ._-]/gu, '') + '.' + ext, { type: r.blob.type }); if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return } catch (e) { if (e.name === 'AbortError') return } } const a = el('a', { href: URL.createObjectURL(f), download: f.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000) };
-$('dclose').onclick = closeDrawer; drawer.onclick = e => { if (e.target === drawer) closeDrawer() }; drawer.onclose = () => { canvas.focus?.(); wake() };
+// a tap outside the card closes it, but only a tap that began there: on a phone, the tap that opened the drawer lands on its backdrop too
+let backTap = false; drawer.addEventListener('pointerdown', e => { backTap = e.target === drawer });
+$('dclose').onclick = closeDrawer; drawer.onclick = e => { if (e.target === drawer && backTap) closeDrawer(); backTap = false }; drawer.onclose = () => { canvas.focus?.(); wake() };
 // back swipe: a sheet opened from the tape list goes back to the list, then the drawer closes
 const inner = () => drawer.open && /^(New mixtape|Edit mixtape|Rename tape)$/.test($('dt').textContent);
 drawer.oncancel = e => { if (e.target === drawer && inner()) { e.preventDefault(); showDrawer() } };
@@ -819,7 +821,7 @@ const pocket = async () => { if (!POCKET || !document.hidden || moving || D.rec 
   if (!Sound.pocket && (Sound.printed() || away > 12)) { moving = true; try { Sound.fmPocket(true); if (await Sound.toPocket() && !document.hidden) { moving = false; return surface() } } finally { moving = false } }
   if (Sound.pocket) { const o = D.cur === 3 && own.buf; if (o && !o.url && o.file && Sound.isPlain()) { own.buf = light(o.file, o.duration, o); Sound.swapBuf(own.buf); if (D.next?.buf === o) D.next.buf = own.buf } const x = D.next?.buf; if (x && !x.url && x.file && x !== own.buf) D.next.buf = light(x.file, x.duration, x); if (Sound.isPlain() || D.src === 'fm' && Sound.fmPlain() || D.run === null && D.src === 'tape') Sound.rest() } };
 const surface = async () => { if (moving) return; if (shrunk) { shrunk = false; size() } shadowDirty = true; wake(2); D.playT = min(D.playT, 60); await Sound.fromPocket(); Sound.fmPocket(false); mediaWas = ''; media() };
-let beat = 0, beatT = 0; const heartbeat = () => { const now = Date.now(); if (now - beatT < 900) return; beatT = now; checkSleep(); syncLink(); media(); printNow(); if (++beat % 5 === 0 && D.run) saveSpot(); if (beat % 20 === 0) Sound.fmRetry(); if (asleep && D.power && !document.hidden) wake(.02); // resting: one look a second is plenty
+let beat = 0, beatT = 0; const heartbeat = () => { const now = Date.now(); if (now - beatT < 900) return; beatT = now; checkSleep(); syncLink(); media(); printNow(); if (++beat % 5 === 0 && D.run) saveSpot(); if (beat % 20 === 0) Sound.fmRetry(); Sound.fmWatch?.(); if (asleep && D.power && !document.hidden) wake(.02); // resting: one look a second is plenty
   if (document.hidden && Sound.ac) { for (let i = 0; i < 20; i++) step(.05); pocket() } };
 Sound.onTick = () => { if (document.hidden) heartbeat() }; Sound.onBlocked = () => { Sound.pocket = false; Sound.resume() }; addEventListener('online', () => Sound.fmRetry());
 addEventListener('pagehide', saveSpot); document.addEventListener('freeze', saveSpot); document.addEventListener('visibilitychange', () => { if (document.hidden) { gone = Date.now(); saveSpot(); pocket() } else surface() });
@@ -928,7 +930,7 @@ let lastVFD = '';
 const panel = () => {
   if (D.msg && T < D.msg.until) { wake(.3); return [D.msg.text, '', D.msg.foot] } D.msg = null;
   if (D.jam) return ['TAPE JAM', '', D.jam.stage === 'wind' ? 'TURN THE PENCIL TO WIND IT IN' : ''];
-  if (D.src === 'fm') { const st = Sound.fmState, s = station(D.freq); return ['FM', D.freq.toFixed(1), { ok: s.n, direct: s.n, tuning: 'TUNING...', none: s.n + ' IS OFF AIR', tap: 'TAP THE DIAL', static: D.power ? 'TURN THE DIAL' : '' }[st] || ''] }
+  if (D.src === 'fm') { const st = Sound.fmState, s = station(D.freq); if (!navigator.onLine && D.power && (st === 'none' || st === 'tuning')) return ['FM', D.freq.toFixed(1), 'NO INTERNET, RADIO NEEDS IT']; return ['FM', D.freq.toFixed(1), { ok: s.n, direct: s.n, tuning: 'TUNING...', none: s.n + ' IS OFF AIR', tap: 'TAP THE DIAL', static: D.power ? 'TURN THE DIAL' : '' }[st] || ''] }
   if (linked()) { const s = Link.st, p = floor(linePos()), q = Link.hold?.scrub; return [q ? NAMES[Link.hold.id] : lineGo() ? 'PLAY' : key('pause').latched ? 'PAUSE' : 'STOP', floor(p / 60) + ':' + String(p % 60).padStart(2, '0'), (s.title + (s.artist && !s.title.includes(s.artist) ? ' - ' + s.artist : '')).toUpperCase() || 'FROM YOUR OTHER TAB'] }
   if (D.src === 'line') return ['LINE IN', '', T - D.heard > 5 ? 'PRESS PLAY IN THE OTHER TAB' : 'FROM YOUR OTHER TAB'];
   const t = D.cur !== null ? tapes[D.cur] : null, p = floor(t ? t.pos : 0), time = floor(p / 60) + ':' + String(p % 60).padStart(2, '0');

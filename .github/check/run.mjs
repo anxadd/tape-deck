@@ -18,14 +18,17 @@ const hold = async (page, sec, x, y, ms) => { const [px, py] = await pt(page, se
 const key = (page, id) => touch(page, 'keys', (KEYS.indexOf(id) - 3) * KP, -3.02);
 const util = (page, id) => touch(page, 'util', UTIL[id][0], UTIL[id][1] - .07);
 const power = page => touch(page, 'head', 3.0, 9.98);
-const until = async (page, fn, ms = 8000) => { try { await page.waitForFunction(fn, null, { timeout: ms, polling: 100 }); return true } catch { return false } };
+const until = async (page, fn, ms = 15000, arg = null) => { try { await page.waitForFunction(fn, arg, { timeout: ms, polling: 100 }); return true } catch { return false } };
 const panel = page => page.evaluate(() => deck.D.msg?.text || '');
-const drawerIs = (page, title) => until(page, t => document.getElementById('drawer').open && document.getElementById('dt').textContent === t, 4000).then(ok => ok, () => false);
+const drawerIs = (page, title) => until(page, t => document.getElementById('drawer')?.open && document.getElementById('dt').textContent === t, 5000, title);
+const back = async page => { await page.goBack(); await wait(700) };
+const fps = page => page.evaluate(() => new Promise(r => { let n = 0; const t0 = performance.now(), f = () => { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else r(Math.round(n / 2)) }; requestAnimationFrame(f) }));
+const PHONE1 = { ...PHONE, deviceScaleFactor: 1 }, LAPTOP1 = LAPTOP;
 const go = async (b, vp, name, before) => { const page = await open(b, srv.url, vp, name); page.coarse = !!vp.hasTouch; return page };
 // short tones as WAV files, so there are "songs" to add
 const wav = (secs, f = 440) => { const sr = 22050, n = sr * secs, d = Buffer.alloc(44 + n * 2); d.write('RIFF', 0); d.writeUInt32LE(36 + n * 2, 4); d.write('WAVEfmt ', 8); d.writeUInt32LE(16, 16); d.writeUInt16LE(1, 20); d.writeUInt16LE(1, 22); d.writeUInt32LE(sr, 24); d.writeUInt32LE(sr * 2, 28); d.writeUInt16LE(2, 32); d.writeUInt16LE(16, 34); d.write('data', 36); d.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) d.writeInt16LE(Math.round(Math.sin(i / sr * f * 2 * Math.PI) * 9000), 44 + i * 2); return d };
 const SONGS = ['01 First.wav', '02 Second.wav', '03 Third.wav'].map(n => '/tmp/songs/My Album/' + n);
-mkdirSync('/tmp/songs/My Album', { recursive: true }); SONGS.forEach((p, i) => writeFileSync(p, wav(8 - i, 440 + i * 110)));
+mkdirSync('/tmp/songs/My Album', { recursive: true }); SONGS.forEach((p, i) => writeFileSync(p, wav(12 - i, 440 + i * 110)));
 
 // the whole machine on screen at every size, nothing to scroll
 async function fits(page, name) {
@@ -42,7 +45,7 @@ const section = async (name, fn) => { console.log(`--- ${name}`); try { await fn
 
 // ---------- 1. sizes: phones of every size, phones on their side, tablets, laptops ----------
 await section('sizes', async () => {
-  const page = await go(b, { ...PHONE, width: 360, height: 640 }, 'phone-sizes'); await ready(page);
+  const page = await go(b, { ...PHONE1, width: 360, height: 640 }, 'phone-sizes'); await ready(page);
   for (const [w, h, s] of [[360, 640, 1], [320, 568, 0], [375, 667, 0], [390, 844, 0], [412, 915, 0], [430, 932, 0], [360, 780, 0], [768, 1024, 1], [640, 360, 1], [844, 390, 1], [932, 430, 0]]) {
     await page.setViewportSize({ width: w, height: h }); await wait(900); await fits(page, `phone ${w}x${h}`); if (s) await shot(page, `size-${w}x${h}`);
   }
@@ -52,9 +55,14 @@ await section('sizes', async () => {
   check(lap.errors.length === 0, 'laptop sizes: no errors'); await lap.context().close();
 });
 
+await section('phone look', async () => {
+  const page = await go(b, PHONE, 'phone-look'); await ready(page); await power(page); await key(page, 'play'); await until(page, () => deck.D.run === 'play' && deck.Sound.pos() > .3, 30000); await wait(2500); await shot(page, 'phone-playing-sharp');
+  const lp = await go(b, PHONE_LANDSCAPE, 'phone-landscape'); await ready(lp); await shot(lp, 'phone-landscape-sharp'); await page.context().close(); await lp.context().close();
+});
+
 // ---------- 2. phone: every control with real taps ----------
 await section('phone controls', async () => {
-  const page = await go(b, PHONE, 'phone'); await ready(page); const url = page.url();
+  const page = await go(b, PHONE1, 'phone'); await ready(page); const url = page.url(); console.log(`frames a second here: ${await fps(page)}`);
   check(await st(page, () => !deck.D.power), 'starts switched off');
   await power(page); check(await st(page, () => deck.D.power), 'power switch turns it on');
   check(await until(page, () => deck.Sound.ac && deck.Sound.ac.state === 'running', 4000), 'audio engine running after a tap');
@@ -90,32 +98,32 @@ await section('phone controls', async () => {
   await util(page, 'repeat'); check(await st(page, () => deck.MEM.repeat === 1), 'REPEAT all'); await util(page, 'repeat'); check(await st(page, () => deck.MEM.repeat === 2), 'REPEAT one'); await util(page, 'repeat'); check(await st(page, () => deck.MEM.repeat === 0), 'REPEAT off');
   await util(page, 'sleep'); check(await st(page, () => deck.D.sleep === 15), 'SLEEP 15'); for (let i = 0; i < 3; i++) await util(page, 'sleep'); check(await st(page, () => deck.D.sleep === 0), 'SLEEP cycles back to off');
   await util(page, 'sleep'); await st(page, () => { deck.D.sleepEnd = Date.now() - 1; deck.checkSleep() }); check(await until(page, () => !deck.D.power), 'sleep timer switches the deck off'); await power(page); await until(page, () => deck.D.power);
-  await util(page, 'setup'); check(await drawerIs(page, 'Setup'), 'SETUP opens'); await shot(page, 'phone-setup');
-  await page.goBack(); await wait(500); check(await st(page, () => !document.getElementById('drawer').open) && page.url() === url, 'back closes Setup and stays in the app');
+  await util(page, 'setup'); await wait(400); check(await st(page, () => document.getElementById('drawer').open), 'SETUP stays open after the tap that opened it'); check(await drawerIs(page, 'Setup'), 'SETUP opens'); await shot(page, 'phone-setup');
+  await back(page); check(await st(page, () => !document.getElementById('drawer').open) && page.url() === url, 'back closes Setup and stays in the app');
   await touch(page, 'rack', 0, RACK[3]); check(await drawerIs(page, 'Your tapes'), 'Your tapes opens'); await shot(page, 'phone-your-tapes-empty');
   await page.setInputFiles('#file', SONGS);
   check(await until(page, () => deck.DB.list.some(x => x.kind === 'album' && x.kept), 15000), 'added songs are kept as an album');
   check(await until(page, () => deck.D.cur === 3 && deck.D.run === 'play', 15000), 'the new album plays');
   await wait(1200); await key(page, 'ff'); check(await until(page, () => deck.D.track === 1 && deck.D.run === 'play', 12000), 'F.FWD jumps to the next song');
-  await wait(2500); await key(page, 'rew'); check(await until(page, () => deck.D.track === 1 && deck.D.run === 'play' && deck.own.pos < 1.5, 12000), 'REWIND goes back to the start of the song');
+  await until(page, () => deck.own.pos > 5); await key(page, 'rew'); check(await until(page, () => deck.D.track === 1 && deck.D.run === 'play' && deck.own.pos < 1.5, 12000), 'REWIND goes back to the start of the song');
   check(await until(page, () => deck.D.track === 2 && deck.D.run === 'play', 15000), 'songs run on to the next one');
   await touch(page, 'rack', 0, RACK[3]); await drawerIs(page, 'Your tapes'); await page.click('.recs .s:has-text("Songs")'); await wait(300); await shot(page, 'phone-your-tapes');
   await page.click('text=Make a mixtape'); check(await drawerIs(page, 'New mixtape'), 'mixtape sheet opens');
-  await page.goBack(); await wait(600); check(await drawerIs(page, 'Your tapes'), 'back from the mixtape sheet returns to the list');
+  await back(page); check(await drawerIs(page, 'Your tapes'), 'back from the mixtape sheet returns to the list');
   await page.click('.recs .s:has-text("Rename")'); await drawerIs(page, 'Rename tape'); await page.fill('dialog input', 'A really long album name that goes on and on'); await page.click('text=Write it on the label');
   check(await st(page, () => deck.DB.list[0].name.startsWith('A really long')), 'rename writes the new name');
-  await page.goBack(); await wait(600); check(await st(page, () => !document.getElementById('drawer').open) && page.url() === url, 'back closes the list, still in the app');
+  await back(page); check(await st(page, () => !document.getElementById('drawer').open) && page.url() === url, 'back closes the list, still in the app');
   await util(page, 'setup'); await drawerIs(page, 'Setup');
   const dl = page.waitForEvent('download', { timeout: 15000 }).catch(() => null); await page.click('text=Save a backup file'); const file = await dl; check(!!file, 'backup downloads a file');
   if (file) { await file.saveAs('/tmp/backup.tapes'); await st(page, async () => { deck.press('stop'); deck.lift(); for (const r of [...deck.DB.list]) await deck.DB.del(r) }); await page.setInputFiles('#restore', '/tmp/backup.tapes'); check(await until(page, () => /Restored/.test(document.querySelector('#din [role=status]')?.textContent || ''), 10000), 'restoring the backup brings the album back') }
-  await page.goBack(); await wait(400);
+  await back(page);
   check(page.errors.length === 0, 'phone controls: no errors');
   await page.context().close();
 });
 
 // ---------- 3. FM radio: tuning, presets, dead stations, offline ----------
 await section('radio', async () => {
-  const page = await go(b, PHONE, 'radio');
+  const page = await go(b, PHONE1, 'radio');
   await page.route(u => !u.hostname.startsWith('127.'), r => r.abort()); // every station is off air
   await ready(page); await power(page); await wait(300);
   await touch(page, 'ctrl', -.44, .16); check(await st(page, () => deck.D.src === 'fm'), 'FM button switches to the radio');
@@ -138,7 +146,7 @@ await section('radio', async () => {
 
 // ---------- 4. microphone: missing, then allowed ----------
 await section('mic missing', async () => {
-  const page = await go(b, PHONE, 'mic-missing'); await ready(page); await power(page); await wait(300);
+  const page = await go(b, PHONE1, 'mic-missing'); await ready(page); await power(page); await wait(300);
   await key(page, 'rec'); check(await until(page, () => deck.D.msg && /MIC/.test(deck.D.msg.text) && !deck.D.asking, 8000), `REC with no microphone says why (${await panel(page)})`);
   check(await st(page, () => !deck.D.rec && !deck.keys.find(k => k.id === 'rec').latched), 'REC key does not stay down without a mic');
   await wait(500); await shot(page, 'mic-missing');
@@ -146,22 +154,22 @@ await section('mic missing', async () => {
 });
 await section('mic', async () => {
   const fb = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
-  const page = await go(fb, PHONE, 'mic'); await page.context().grantPermissions(['microphone']); await ready(page); await power(page); await wait(2200);
+  const page = await go(fb, PHONE1, 'mic'); await page.context().grantPermissions(['microphone']); await ready(page); await power(page); await wait(2200);
   await key(page, 'rec'); check(await until(page, () => deck.D.run === 'rec' && deck.D.rec?.on, 15000), 'REC records on a blank tape');
   await wait(3000); await shot(page, 'mic-recording');
   await key(page, 'stop'); check(await until(page, () => deck.DB.list.some(x => /^Recording/.test(x.name)), 8000), 'STOP keeps the recording');
   check(await drawerIs(page, 'Name this tape'), 'asks for a name');
-  await page.goBack(); await wait(500); check(await st(page, () => !document.getElementById('drawer').open), 'back closes the naming sheet');
+  await back(page); check(await st(page, () => !document.getElementById('drawer').open), 'back closes the naming sheet');
   await key(page, 'play'); check(await until(page, () => deck.D.run === 'play' || deck.D.run === 'rew', 8000), 'the recording plays back');
   check(page.errors.length === 0, 'mic: no errors'); await fb.close();
 });
 
 // ---------- 5. screen off: the song moves to the plain player and comes back ----------
 await section('pocket', async () => {
-  const page = await go(b, PHONE, 'pocket'); await ready(page); await power(page); await key(page, 'play');
+  const page = await go(b, PHONE1, 'pocket'); await ready(page); await power(page); await key(page, 'play');
   await until(page, () => deck.D.run === 'play' && deck.Sound.pos() > 1, 12000); await wait(4000);
   const hide = h => page.evaluate(h => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => h ? 'hidden' : 'visible' }); document.dispatchEvent(new Event('visibilitychange')) }, h);
-  await hide(true); check(await until(page, () => deck.Sound.pocket && deck.Sound.isPlain(), 20000), 'screen off: the tape carries on in the plain player');
+  await hide(true); await wait(3000); console.log('pocket: ' + await st(page, () => JSON.stringify({ printed: deck.Sound.printed(), print: !!deck.tapes[deck.D.cur].buf?.print, look: deck.tapes[deck.D.cur].buf?.look, pocket: deck.Sound.pocket, run: deck.D.run }))); check(await until(page, () => deck.Sound.pocket && deck.Sound.isPlain(), 20000), 'screen off: the tape carries on in the plain player');
   const a = await st(page, () => deck.Sound.pos()); await wait(2000); const c = await st(page, () => deck.Sound.pos()); check(c > a + 1, `screen off: still playing (${a?.toFixed(1)} -> ${c?.toFixed(1)})`);
   await hide(false); check(await until(page, () => !deck.Sound.pocket && !deck.Sound.isPlain() && deck.D.run === 'play', 8000), 'screen on: back to the full sound engine, still playing');
   check(page.errors.length === 0, 'pocket: no errors'); await page.context().close();
@@ -180,6 +188,17 @@ await section('laptop', async () => {
   check(await st(page, () => deck.MEM.skin === 'clear'), 'offline reload: the app opens with the chosen finish');
   check(await st(page, () => deck.tapes[0].pos > 1), 'reopens where you left off');
   check(page.errors.length === 0, 'laptop: no errors'); await page.context().close();
+});
+
+// ---------- 7. which radio stations are on air right now (from GitHub's servers, so only a rough guide) ----------
+await section('stations', async () => {
+  const src = (await import('node:fs')).readFileSync('js/deck.js', 'utf8'), list = [...src.matchAll(/\{ f: ([\d.]+), n: '([^']+)', u: (Z \+ )?'([^']+)' \}/g)].map(m => ({ f: m[1], n: m[2], u: (m[3] ? 'https://stream.zeno.fm/' : '') + m[4] }));
+  const page = await go(b, LAPTOP, 'stations'); await ready(page);
+  const res = await page.evaluate(list => Promise.all(list.map(s => new Promise(done => { const out = {}; let n = 0; const end = () => ++n === 2 && done({ ...s, ...out });
+    for (const cors of [true, false]) { const a = new Audio(); if (cors) a.crossOrigin = 'anonymous'; const t = setTimeout(() => { out[cors ? 'fx' : 'plain'] = 'timeout'; a.removeAttribute('src'); a.load(); end() }, 15000); a.onplaying = () => { clearTimeout(t); out[cors ? 'fx' : 'plain'] = 'ok'; a.pause(); a.removeAttribute('src'); a.load(); end() }; a.onerror = () => { clearTimeout(t); out[cors ? 'fx' : 'plain'] = 'error ' + (a.error?.code || ''); end() }; a.muted = true; a.src = s.u; a.play().catch(() => { }) } }))), list);
+  for (const r of res) console.log(`STATION ${r.f} ${r.n}: with effects ${r.fx}, plain ${r.plain}`);
+  const on = res.filter(r => r.fx === 'ok' || r.plain === 'ok').length; check(on >= list.length - 3, `${on} of ${list.length} stations on air from here`);
+  await page.context().close();
 });
 
 await b.close();
