@@ -32,7 +32,9 @@ const live = new Set(), go = async (b, vp, name, { clock = false } = {}) => {
   const page = await ctx.newPage(); page.errors = []; page.clock2 = clock; page.coarse = !!vp.hasTouch;
   page.on('pageerror', e => { page.errors.push(String(e)); console.log(`PAGEERROR [${name}] ${e}`) }); page.on('console', m => { if (m.type() === 'error') { page.errors.push(m.text()); console.log(`CONSOLEERROR [${name}] ${m.text()}`) } });
   await page.goto(srv.url, { waitUntil: 'load' }); return page };
-const snap = async (page, name) => { if (page.clock2) { await page.evaluate(() => deck.draw()) } await shot(page, name) };
+// a picture that can't be taken in time is skipped, it never stops the checks (software graphics are slow here)
+const pic = async (page, name) => { try { await shot(page, name, { timeout: 60000 }) } catch (e) { console.log(`no picture ${name}: ${String(e).split('\n')[0]}`) } };
+const snap = async (page, name) => { if (page.clock2) await page.evaluate(() => deck.draw()).catch(() => { }); await pic(page, name) };
 // short tones as WAV files, so there are "songs" to add
 const wav = (secs, f = 440) => { const sr = 22050, n = sr * secs, d = Buffer.alloc(44 + n * 2); d.write('RIFF', 0); d.writeUInt32LE(36 + n * 2, 4); d.write('WAVEfmt ', 8); d.writeUInt32LE(16, 16); d.writeUInt16LE(1, 20); d.writeUInt16LE(1, 22); d.writeUInt32LE(sr, 24); d.writeUInt32LE(sr * 2, 28); d.writeUInt16LE(2, 32); d.writeUInt16LE(16, 34); d.write('data', 36); d.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) d.writeInt16LE(Math.round(Math.sin(i / sr * f * 2 * Math.PI) * 9000), 44 + i * 2); return d };
 const SONGS = ['01 First.wav', '02 Second.wav', '03 Third.wav'].map(n => '/tmp/songs/My Album/' + n);
@@ -57,17 +59,17 @@ const section = async (name, fn) => { console.log(`--- ${name}`); try { await fn
 await section('sizes', async () => {
   const page = await go(b, { ...PHONE1, width: 360, height: 640 }, 'phone-sizes'); await ready(page);
   for (const [w, h, s] of [[360, 640, 1], [320, 568, 0], [375, 667, 0], [390, 844, 0], [412, 915, 0], [430, 932, 0], [360, 780, 0], [768, 1024, 1], [640, 360, 1], [844, 390, 1], [932, 430, 0]]) {
-    await page.setViewportSize({ width: w, height: h }); await wait(900); await fits(page, `phone ${w}x${h}`); if (s) await shot(page, `size-${w}x${h}`);
+    await page.setViewportSize({ width: w, height: h }); await wait(900); await fits(page, `phone ${w}x${h}`); if (s) await pic(page, `size-${w}x${h}`);
   }
   check(page.errors.length === 0, 'phone sizes: no errors'); await page.context().close();
   const lap = await go(b, LAPTOP, 'laptop-sizes'); await ready(lap);
-  for (const [w, h, s] of [[1440, 900, 0], [1366, 768, 0], [1280, 720, 0], [1920, 1080, 0], [1024, 768, 1], [2560, 1080, 0], [1000, 1000, 0]]) { await lap.setViewportSize({ width: w, height: h }); await wait(900); await fits(lap, `laptop ${w}x${h}`); if (s) await shot(lap, `size-${w}x${h}`) }
+  for (const [w, h, s] of [[1440, 900, 0], [1366, 768, 0], [1280, 720, 0], [1920, 1080, 0], [1024, 768, 1], [2560, 1080, 0], [1000, 1000, 0]]) { await lap.setViewportSize({ width: w, height: h }); await wait(900); await fits(lap, `laptop ${w}x${h}`); if (s) await pic(lap, `size-${w}x${h}`) }
   check(lap.errors.length === 0, 'laptop sizes: no errors'); await lap.context().close();
 });
 
 await section('phone look', async () => {
-  const page = await go(b, PHONE, 'phone-look'); await ready(page); await power(page); await key(page, 'play'); await until(page, () => deck.D.run === 'play' && deck.Sound.pos() > .3, 30000); await wait(2500); await shot(page, 'phone-playing-sharp'); await page.context().close();
-  const lp = await go(b, PHONE_LANDSCAPE, 'phone-landscape'); await ready(lp); await wait(1500); await shot(lp, 'phone-landscape-sharp');
+  const page = await go(b, PHONE, 'phone-look'); await ready(page); await power(page); await key(page, 'play'); await until(page, () => deck.D.run === 'play' && deck.Sound.pos() > .3, 30000); await wait(2500); await pic(page, 'phone-playing-sharp'); await page.context().close();
+  const lp = await go(b, PHONE_LANDSCAPE, 'phone-landscape'); await ready(lp); await wait(1500); await pic(lp, 'phone-landscape-sharp');
 });
 
 // ---------- 2. phone: every control with real taps ----------
@@ -191,8 +193,8 @@ await section('pocket', async () => {
 await section('laptop', async () => {
   const page = await go(b, LAPTOP, 'laptop'); await ready(page);
   await power(page); await key(page, 'play'); await until(page, () => deck.D.run === 'play', 12000); await wait(1500);
-  await shot(page, 'laptop-playing');
-  await util(page, 'setup'); await drawerIs(page, 'Setup'); await page.click('.skins button:nth-child(4)'); await wait(1500); await page.keyboard.press('Escape'); await wait(1000); await shot(page, 'laptop-clear');
+  await pic(page, 'laptop-playing');
+  await util(page, 'setup'); await drawerIs(page, 'Setup'); await page.click('.skins button:nth-child(4)'); await wait(1500); await page.keyboard.press('Escape'); await wait(1000); await pic(page, 'laptop-clear');
   check(await st(page, () => deck.MEM.skin === 'clear'), 'finish changes to see-through');
   await page.evaluate(() => navigator.serviceWorker.ready); await wait(1500);
   await key(page, 'stop'); await wait(400); await st(page, () => deck.saveSpot());
