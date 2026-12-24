@@ -213,6 +213,8 @@ await section('stations', async () => {
   const on = res.filter(r => r.status === 200 && r.bytes > 0).length; check(on >= list.length - 3, `${on} of ${list.length} stations sending sound from here`);
 });
 
+// ---------- tap sweep: every control tapped once on a phone, nothing else may happen ----------
+await section('tap sweep', async () => { await (await import('./taps.mjs')).default(b, srv.url, { CLOCK }); });
 await b.close();
 srv.stop();
 done();
