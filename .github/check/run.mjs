@@ -136,8 +136,8 @@ await section('radio', async () => {
   await hold(page, 'tune', -2 * 1.72, -.78, 1000); check(await st(page, () => deck.MEM.presets[0] != null), 'holding preset 1 saves the station');
   await key(page, 'ff'); await touch(page, 'tune', -2 * 1.72, -.78); await wait(300); check(await st(page, () => Math.abs(deck.D.freq - deck.MEM.presets[0]) < .01), 'tapping preset 1 tunes back');
   await touch(page, 'tune', -1.72, -.78); check(await panel(page) === 'EMPTY', 'an empty preset says how to save one');
-  await page.context().setOffline(true); await key(page, 'ff'); await wait(3000); await shot(page, 'radio-offline');
-  console.log('offline radio says: ' + await st(page, () => JSON.stringify([deck.Sound.fmState, deck.D.msg?.text])));
+  await page.context().setOffline(true); await key(page, 'ff');
+  check(await until(page, () => /NO INTERNET/.test(deck.panel()[2]), 20000), `offline radio says there is no internet (${await st(page, () => deck.panel().join(' / '))})`); await shot(page, 'radio-offline');
   check(await st(page, () => deck.D.src === 'fm' && deck.D.power), 'offline radio keeps the deck working');
   await page.context().setOffline(false);
   await touch(page, 'ctrl', -1.5, .16); check(await st(page, () => deck.D.src === 'tape'), 'TAPE button goes back to the tape');

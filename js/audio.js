@@ -83,7 +83,7 @@ const Sound = (() => {
   S.fmPower = on => {
     if (!ac) return; if (!fm) { if (!on) return; const a = new Audio(), b = new Audio(); a.crossOrigin = 'anonymous'; a.preload = b.preload = 'none'; fm = { a, b, g: G(0), sg: G(0), wg: G(0), o: ac.createOscillator(), tok: 0, k: 0, near: 0, st: null };
       chain(ac.createMediaElementSource(a), fm.g, input); chain(loop(noise), F('bandpass', 1900, .35), fm.sg, input); fm.o.start(); chain(fm.o, fm.wg, input) }
-    fm.on = on; if (!on) { fm.tok++; fm.st = null; fm.ready = false; fm.a.pause(); fm.b.pause(); fm.a.removeAttribute('src'); fm.b.removeAttribute('src'); S.fmState = 'off' } fmMix() };
+    fm.on = on; if (!on) { fm.tok++; fm.st = null; fm.ready = false; fm.a.pause(); fm.b.pause(); fm.a.removeAttribute('src'); fm.b.removeAttribute('src'); S.fmState = 'off' } else if (S.fmState === 'off') S.fmState = 'static'; fmMix() }; // switched on between stations: say so, the display asks you to turn the dial
   S.fmTune = (st, k, off) => { if (!fm || !fm.on) return; fm.k = k; fm.near = k; fm.o.frequency.setTargetAtTime(120 + Math.abs(off) * 9000, ac.currentTime, .03); if (st !== fm.st) { fm.st = st; fm.tries = 0; if (st) fmLoad(!!st.direct || !!fm.pocket); else { fm.tok++; fm.ready = false; fm.a.pause(); fm.b.pause(); S.fmState = 'static' } } fmMix() };
   S.fmRetry = () => { if (fm?.on && fm.st && S.fmState === 'none') { fm.tries = 0; fmLoad(!!fm.st.direct || !!fm.pocket) } };
   S.fmDrop = () => (fm.direct ? fm.b : fm.a).onerror?.();
