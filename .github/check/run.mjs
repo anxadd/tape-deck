@@ -21,7 +21,7 @@ const power = page => touch(page, 'head', 3.0, 9.98);
 const until = async (page, fn, ms = 15000, arg = null) => { try { await page.waitForFunction(fn, arg, { timeout: ms, polling: 100 }); return true } catch { return false } };
 const panel = page => page.evaluate(() => deck.D.msg?.text || '');
 const drawerIs = (page, title) => until(page, t => document.getElementById('drawer')?.open && document.getElementById('dt').textContent === t, 5000, title);
-const back = async page => { await page.goBack(); await wait(700) };
+const back = async page => { await wait(600); await page.goBack(); await wait(700) }; // a person's swipe comes a moment after the last tap
 const fps = page => page.evaluate(() => new Promise(r => { let n = 0; const t0 = performance.now(), f = () => { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else r(Math.round(n / 2)) }; requestAnimationFrame(f) }));
 const PHONE1 = { ...PHONE, deviceScaleFactor: 1 }, LAPTOP1 = LAPTOP;
 // The graphics here are software-drawn at a frame or two a second, which would slow the machine to a third of real time.
@@ -181,6 +181,8 @@ await section('pocket', async () => {
   const hide = h => page.evaluate(h => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => h ? 'hidden' : 'visible' }); document.dispatchEvent(new Event('visibilitychange')) }, h);
   await hide(true); await wait(3000); console.log('pocket: ' + await st(page, () => JSON.stringify({ printed: deck.Sound.printed(), print: !!deck.tapes[deck.D.cur].buf?.print, look: deck.tapes[deck.D.cur].buf?.look, pocket: deck.Sound.pocket, run: deck.D.run }))); check(await until(page, () => deck.Sound.pocket && deck.Sound.isPlain(), 20000), 'screen off: the tape carries on in the plain player');
   const a = await st(page, () => deck.Sound.pos()); await wait(2000); const c = await st(page, () => deck.Sound.pos()); check(c > a + 1, `screen off: still playing (${a?.toFixed(1)} -> ${c?.toFixed(1)})`);
+  await st(page, () => deck.quiet.pause()); await wait(1000); await st(page, () => deck.remote.play()); await wait(1500); check(await st(page, () => !deck.quiet.paused), 'a call paused the player: lock screen play starts it again');
+  const a2 = await st(page, () => deck.Sound.pos()); await wait(1500); check(await st(page, () => deck.Sound.pos()) > a2 + .8, 'and it plays on');
   await hide(false); check(await until(page, () => !deck.Sound.pocket && !deck.Sound.isPlain() && deck.D.run === 'play', 8000), 'screen on: back to the full sound engine, still playing');
   check(page.errors.length === 0, 'pocket: no errors'); await page.context().close();
 });
