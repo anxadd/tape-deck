@@ -10,7 +10,7 @@ const b = await browser();
 const KP = 1.255, KEYS = ['rec', 'rew', 'play', 'ff', 'stop', 'pause', 'eject'], RACK = [-4.98, -5.71, -6.44, -7.17];
 const UTIL = { shuffle: [-.96, .45], repeat: [0, .45], eco: [.96, .45], night: [-.96, -.32], sleep: [0, -.32], setup: [.96, -.32] };
 
-const ready = async page => { await page.waitForFunction(() => window.deck && !document.getElementById('msg'), null, { timeout: 60000 }); await wait(600) };
+const ready = async page => { await page.waitForFunction(() => window.deck && !document.getElementById('msg'), null, { timeout: 90000 }); await wait(600) };
 const st = (page, fn, arg) => page.evaluate(fn, arg);
 const pt = (page, sec, x, y, z = .1) => page.evaluate(([s, x, y, z]) => deck.where(s, x, y, z), [sec, x, y, z]);
 const touch = async (page, sec, x, y, z) => { const [px, py] = await pt(page, sec, x, y, z); if (page.coarse) await page.touchscreen.tap(px, py); else await page.mouse.click(px, py); await wait(250) };
@@ -24,7 +24,7 @@ const drawerIs = (page, title) => until(page, t => document.getElementById('draw
 const back = async page => { await page.goBack(); await wait(700) };
 const fps = page => page.evaluate(() => new Promise(r => { let n = 0; const t0 = performance.now(), f = () => { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else r(Math.round(n / 2)) }; requestAnimationFrame(f) }));
 const PHONE1 = { ...PHONE, deviceScaleFactor: 1 }, LAPTOP1 = LAPTOP;
-const go = async (b, vp, name, before) => { const page = await open(b, srv.url, vp, name); page.coarse = !!vp.hasTouch; return page };
+const live = new Set(), go = async (b, vp, name) => { const page = await open(b, srv.url, vp, name); page.coarse = !!vp.hasTouch; live.add(page.context()); return page };
 // short tones as WAV files, so there are "songs" to add
 const wav = (secs, f = 440) => { const sr = 22050, n = sr * secs, d = Buffer.alloc(44 + n * 2); d.write('RIFF', 0); d.writeUInt32LE(36 + n * 2, 4); d.write('WAVEfmt ', 8); d.writeUInt32LE(16, 16); d.writeUInt16LE(1, 20); d.writeUInt16LE(1, 22); d.writeUInt32LE(sr, 24); d.writeUInt32LE(sr * 2, 28); d.writeUInt16LE(2, 32); d.writeUInt16LE(16, 34); d.write('data', 36); d.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) d.writeInt16LE(Math.round(Math.sin(i / sr * f * 2 * Math.PI) * 9000), 44 + i * 2); return d };
 const SONGS = ['01 First.wav', '02 Second.wav', '03 Third.wav'].map(n => '/tmp/songs/My Album/' + n);
@@ -41,7 +41,8 @@ async function fits(page, name) {
   check(fill > .85, `${name}: deck fills the screen (${Math.round(fill * 100)}%)`);
   check(r.sw <= r.w && r.sh <= r.h, `${name}: nothing to scroll`);
 }
-const section = async (name, fn) => { console.log(`--- ${name}`); try { await fn() } catch (e) { check(false, `${name}: crashed: ${String(e).split('\n')[0]}`) } };
+// one page at a time: a deck left running elsewhere would slow the next one to a crawl
+const section = async (name, fn) => { console.log(`--- ${name}`); try { await fn() } catch (e) { check(false, `${name}: crashed: ${String(e).split('\n')[0]}`) } finally { for (const c of live) await c.close().catch(() => { }); live.clear() } };
 
 // ---------- 1. sizes: phones of every size, phones on their side, tablets, laptops ----------
 await section('sizes', async () => {
@@ -56,8 +57,8 @@ await section('sizes', async () => {
 });
 
 await section('phone look', async () => {
-  const page = await go(b, PHONE, 'phone-look'); await ready(page); await power(page); await key(page, 'play'); await until(page, () => deck.D.run === 'play' && deck.Sound.pos() > .3, 30000); await wait(2500); await shot(page, 'phone-playing-sharp');
-  const lp = await go(b, PHONE_LANDSCAPE, 'phone-landscape'); await ready(lp); await shot(lp, 'phone-landscape-sharp'); await page.context().close(); await lp.context().close();
+  const page = await go(b, PHONE, 'phone-look'); await ready(page); await power(page); await key(page, 'play'); await until(page, () => deck.D.run === 'play' && deck.Sound.pos() > .3, 30000); await wait(2500); await shot(page, 'phone-playing-sharp'); await page.context().close();
+  const lp = await go(b, PHONE_LANDSCAPE, 'phone-landscape'); await ready(lp); await wait(1500); await shot(lp, 'phone-landscape-sharp');
 });
 
 // ---------- 2. phone: every control with real taps ----------
