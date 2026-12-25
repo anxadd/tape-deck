@@ -10,7 +10,9 @@ const Sound = (() => {
 
   // the three acoustics, built on any audio context: the live one, or one that prints to a file
   const irs = {}, irFor = (c, rate) => { const len = Math.floor(rate * 3.8), d = irs[rate] ||= [0, 1].map(() => { const x = new Float32Array(len); let lp = 0; for (let i = 0; i < len; i++) { lp += .35 * (Math.random() * 2 - 1 - lp); x[i] = lp * Math.pow(1 - i / len, 2.6) } return x }), b = c.createBuffer(2, len, rate); d.forEach((x, i) => b.copyToChannel(x, i)); return b };
-  const makeRoom = (c, mode, inp, out) => {
+  // a living room: a handful of close reflections off table and walls, then a short soft tail
+  const dens = {}, denFor = (c, rate) => { const len = Math.floor(rate * .5), d = dens[rate] ||= [0, 1].map(ch => { const x = new Float32Array(len); let lp = 0; for (let i = 0; i < len; i++) { lp += .45 * (Math.random() * 2 - 1 - lp); x[i] = lp * .5 * Math.exp(-i / rate / .085) * Math.min(1, i / rate / .012) } for (const [t, v] of [[3.1, .8], [7.4, -.55], [11.9, .5], [17.3, .38], [23.8, -.3], [34.6, .22]]) x[Math.floor((t + ch * t * .13) * rate / 1000)] += v; return x }), b = c.createBuffer(2, len, rate); d.forEach((x, i) => b.copyToChannel(x, i)); return b };
+  const makeRoom = (c, mode, inp, out, open) => {
     const G = v => { const g = c.createGain(); g.gain.value = v; return g }, F = (type, f, q, gain) => { const n = c.createBiquadFilter(); n.type = type; n.frequency.value = f; if (q) n.Q.value = q; if (gain) n.gain.value = gain; return n };
     if (mode === 'clean') chain(inp, F('highshelf', 9000, 0, -3), out);
     if (mode === 'stadium') { // direct sound, echoes off the far stands, long tail
@@ -18,7 +20,15 @@ const Sound = (() => {
       for (const [t, v, p] of [[.19, .3, -.8], [.31, .22, .8], [.47, .12, -.3]]) { const d = c.createDelay(1); d.delayTime.value = t; const l = [inp, d, F('lowpass', 3200), G(v)]; if (c.createStereoPanner) { const s = c.createStereoPanner(); s.pan.value = p; l.push(s) } chain(...l, out) } }
     if (mode === 'radio') { // one small speaker, narrow band, warm drive, slow drift
       const mono = G(1), sh = c.createWaveShaper(), curve = new Float32Array(1024), wob = c.createDelay(.05), lfo = c.createOscillator(); mono.channelCount = 1; mono.channelCountMode = 'explicit'; for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; curve[i] = Math.tanh(2.2 * x) / Math.tanh(2.2) } sh.curve = curve; sh.oversample = '2x'; wob.delayTime.value = .012; lfo.frequency.value = .9; lfo.start(); chain(lfo, G(.0016)).connect(wob.delayTime);
-      chain(inp, mono, F('highpass', 280, .8), F('highpass', 280, .8), F('peaking', 1600, 1, 6), sh, F('lowpass', 4000, .8), F('lowpass', 4000, .8), wob, G(.8), out) } };
+      chain(inp, mono, F('highpass', 280, .8), F('highpass', 280, .8), F('peaking', 1600, 1, 6), sh, F('lowpass', 4000, .8), F('lowpass', 4000, .8), wob, G(.8), out) }
+    if (mode === 'phone') { // the movie trick: the soundtrack turns out to be a phone playing across the room. `open` starts it as the full song, S.setMode then shrinks it
+      const st = G(0), mono = G(1), sum = G(1), h1 = F('highpass', 560, .8), h2 = F('highpass', 560, .8), body = F('peaking', 1150, 1.1, 5), bite = F('peaking', 3300, 1.4, 5), pre = G(1.6), sh = c.createWaveShaper(), post = G(.62), far = F('lowpass', 6800, .6), dry = G(.4), wet = G(.42), rv = c.createConvolver(), curve = new Float32Array(2048), top = c.sampleRate / 2 - 200;
+      mono.channelCount = 1; mono.channelCountMode = 'explicit'; sum.channelCount = 2; sum.channelCountMode = 'explicit'; for (let i = 0; i < 2048; i++) { const x = i / 1023.5 - 1; curve[i] = Math.tanh(1.8 * x) / Math.tanh(1.8) } sh.curve = curve; sh.oversample = '2x'; rv.buffer = denFor(c, c.sampleRate);
+      const pan = c.createStereoPanner ? c.createStereoPanner() : G(1), hand = c.createOscillator(); hand.frequency.value = .17; hand.start(); chain(hand, G(140)).connect(far.detune); chain(hand, G(.025)).connect(dry.gain); // nobody holds a phone perfectly still
+      inp.connect(st); inp.connect(mono); st.connect(sum); mono.connect(sum); chain(sum, h1, h2, body, bite, pre, sh, post, far, dry, pan, out); chain(far, rv, wet, out);
+      // what each knob is as the full song, as the phone, and how fast it gets there and back
+      const knobs = [[st.gain, 1, 0, .3, .3], [mono.gain, 0, 1, .3, .3], [h1.frequency, 10, 560, .42, .22], [h2.frequency, 10, 560, .42, .22], [body.gain, 0, 5, .4, .25], [bite.gain, 0, 5, .4, .25], [pre.gain, .2, 1.6, .4, .1], [post.gain, 2.63, .62, .13, .32], [far.frequency, top, 6800, .4, .2], [dry.gain, 1, .4, .4, .25], [wet.gain, 0, .42, .4, .25]]; if (pan.pan) knobs.push([pan.pan, 0, -.28, .5, .3]);
+      if (open) for (const [p, v] of knobs) p.value = v; return knobs } };
 
   S.init = () => {
     if (ac) return;
@@ -31,9 +41,9 @@ const Sound = (() => {
     for (let i = 0; i < 2; i++) { S.an[i] = ac.createAnalyser(); S.an[i].fftSize = 1024; S.an[i].smoothingTimeConstant = .6; split.connect(S.an[i], i) }
     S.low = ac.createAnalyser(); S.low.fftSize = 256; chain(music, F('lowpass', 130), S.low);
     input = G(1); dull = F('lowpass', 18000, .5); dull.connect(input);
-    for (const m of ['clean', 'stadium', 'radio']) { buses[m] = G(m === S.mode ? 1 : 0); input.connect(buses[m]) }
+    for (const m of ['clean', 'stadium', 'radio', 'phone']) { buses[m] = G(m === S.mode ? 1 : 0); input.connect(buses[m]) }
 
-    for (const m in buses) makeRoom(ac, m, buses[m], music);
+    for (const m in buses) { const k = makeRoom(ac, m, buses[m], music, S.mode !== 'phone'); if (k) shrink = k }
 
     const mk = (sec, fn) => { const b = ac.createBuffer(1, ac.sampleRate * sec, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = fn(i); return b };
     noise = mk(2, () => Math.random() * 2 - 1);
@@ -50,11 +60,16 @@ const Sound = (() => {
   S.onWake = () => { if (ac) ac.onstatechange = () => { if (!S.pocket && (ac.state === 'suspended' || ac.state === 'interrupted')) setTimeout(S.resume, 300) } };
   S.resume = () => { if (ac && !S.pocket && ac.state !== 'running') ac.resume().catch(() => { }) };
   S.setVolume = v => { S.volume = v; if (ac) master.gain.setTargetAtTime(v * v * 1.25, ac.currentTime, .02) };
-  S.setMode = m => { S.mode = m; if (ac) for (const k in buses) buses[k].gain.setTargetAtTime(k === m ? 1 : 0, ac.currentTime, .03) };
+  let shrink = []; // the phone's knobs, live
+  S.setMode = m => { const was = S.mode; S.mode = m; if (!ac || m === was) return; const t = ac.currentTime, to = m === 'phone', from = was === 'phone', go = (p, v, at, tc) => p.setTargetAtTime(v, at, tc);
+    for (const k in buses) buses[k].gain.cancelScheduledValues(t); if (to || from) for (const [p] of shrink) p.cancelScheduledValues(t);
+    if (to) { const soft = was === 'clean' ? .025 : .22; for (const k in buses) go(buses[k].gain, +(k === m), t, soft); for (const [p, , v, tc] of shrink) go(p, v, t + .06, tc) } // full song, then it shrinks into the phone
+    else if (from) { for (const [p, v, , , tc] of shrink) go(p, v, t, tc); const at = m === 'clean' ? t + .75 : t + .1, tc = m === 'clean' ? .05 : .22; for (const k in buses) if (k === m || k === was) go(buses[k].gain, +(k === m), at, tc); else go(buses[k].gain, 0, t, .03) } // and swells back out of it
+    else for (const k in buses) go(buses[k].gain, +(k === m), t, .03) };
   S.setMotor = (on, playing) => {
     if (!ac) return; const t = ac.currentTime;
     motor.gain.setTargetAtTime(on ? .012 : 0, t, on ? .15 : .3);
-    hiss.gain.setTargetAtTime(playing && S.mode !== 'radio' ? .004 + S.wear * .009 : 0, t, .06);
+    hiss.gain.setTargetAtTime(playing && S.mode !== 'radio' && S.mode !== 'phone' ? .004 + S.wear * .009 : 0, t, .06);
     crackle.gain.setTargetAtTime(playing && S.mode === 'radio' ? 1 : 0, t, .06);
   };
 

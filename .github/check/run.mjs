@@ -100,9 +100,10 @@ await section('phone controls', async () => {
   await touch(page, 'rack', 0, RACK[1]); check(await until(page, () => deck.D.cur === null && !deck.D.busy, 8000), 'tapping the loaded cassette puts it away');
   await key(page, 'play'); check(await until(page, () => deck.D.msg?.text === 'NO TAPE', 3000), 'PLAY with no tape says NO TAPE');
   await touch(page, 'rack', 0, RACK[2]); await until(page, () => deck.D.cur === 2 && !deck.D.busy, 8000);
-  await touch(page, 'ctrl', -3.72 + 1.55, -.96); check(await st(page, () => deck.Sound.mode === 'stadium' && deck.MEM.mode === 'stadium'), 'STADIUM sound');
-  await touch(page, 'ctrl', -3.72 + 3.1, -.96); check(await st(page, () => deck.Sound.mode === 'radio'), 'OLD RADIO sound');
-  await touch(page, 'ctrl', -3.72, -.96); check(await st(page, () => deck.Sound.mode === 'clean'), 'CLEAN sound');
+  await touch(page, 'ctrl', -3.89 + 1.145, -.96); check(await st(page, () => deck.Sound.mode === 'stadium' && deck.MEM.mode === 'stadium'), 'STADIUM sound');
+  await touch(page, 'ctrl', -3.89 + 2.29, -.96); check(await st(page, () => deck.Sound.mode === 'radio'), 'OLD RADIO sound');
+  await touch(page, 'ctrl', -3.89 + 3.435, -.96); check(await st(page, () => deck.Sound.mode === 'phone' && deck.MEM.mode === 'phone'), 'PHONE sound');
+  await touch(page, 'ctrl', -3.89, -.96); check(await st(page, () => deck.Sound.mode === 'clean'), 'CLEAN sound');
   { const v0 = await st(page, () => deck.D.volume), [cx, cy] = await pt(page, 'ctrl', 3.02, -.45, .6), r = 30; await page.mouse.move(cx - r, cy); await page.mouse.down(); for (let a = 180; a >= 70; a -= 10) { await page.mouse.move(cx + r * Math.cos(a * Math.PI / 180), cy - r * Math.sin(a * Math.PI / 180)); await wait(16) } await page.mouse.up(); const v1 = await st(page, () => deck.D.volume); check(v1 > v0 + .05 || v1 === 1, `turning the volume knob clockwise turns it up (${v0.toFixed(2)} -> ${v1.toFixed(2)})`) }
   await util(page, 'night'); check(await st(page, () => deck.D.night && document.body.classList.contains('night')), 'NIGHT on'); await wait(1500); await snap(page, 'phone-night'); await util(page, 'night'); check(await st(page, () => !deck.D.night), 'NIGHT off');
   await util(page, 'eco'); check(await st(page, () => deck.MEM.eco), 'ECO on'); await util(page, 'eco'); check(await st(page, () => !deck.MEM.eco), 'ECO off');

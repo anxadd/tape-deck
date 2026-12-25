@@ -16,7 +16,7 @@ A realistic 3D cassette recorder and radio that runs in the browser and installs
 - **Mixtapes and covers:** build a tape from any of your albums. Artwork inside MP3s becomes the cassette label. Shuffle and repeat work on both.
 - **Line in (Chrome, Edge and similar on a laptop or PC):** share another browser tab's sound and play it through the deck. With the [companion extension](extension) the keys control YouTube, YouTube Music and Spotify too.
 - **FM radio:** live internet stations on a tuning dial, with static in between.
-- **Sound:** clean, stadium and old radio acoustics, bass, treble and volume.
+- **Sound:** clean, stadium and old radio acoustics, plus PHONE, the movie moment where the soundtrack shrinks into someone's phone across the room. Bass, treble and volume.
 - **Wear:** tapes wobble and hiss more as they age. Once in a while the deck chews one, and you wind it back with a pencil.
 - **Four finishes:** silver and walnut, eighties black, sixties cream, and see-through with moving gears.
 - **Lock screen controls,** radio presets, battery saver, night mode and sleep timer. It reopens where you left off.

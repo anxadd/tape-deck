@@ -119,7 +119,7 @@ const buildCabinet = L => {
   const { PW, PH } = L, off = k => SEC[k].position, H = (k, w, h, r, x, y) => hole(w, h, r, x + off(k).x, y + off(k).y);
   const face = rr(PW, PH, .18), sr = 1.36 * L.spk;
   face.holes.push(H('bay', BAY[2], BAY[3], .22, BAY[0], BAY[1]), H('vuL', VUW, VUH, .16, -VUX, VUY), H('vuR', VUW, VUH, .16, VUX, VUY), H('vfd', 2.66, VUH, .16, 0, VUY),
-    H('keys', 8.9, 2.72, .16, 0, -3.02), H('ctrl', 1.12, .5, .07, -3.72, .06), disc(sr, L.spkL[0], L.spkL[1]), disc(sr, L.spkR[0], L.spkR[1]), ...RACK.map(y => H('rack', 7.86, .64, .08, 0, y)), ...[-3.72, -2.17, -.62].map(x => H('ctrl', 1.36, .5, .07, x, -.84)), ...SRC.map(([, , x, w]) => H('ctrl', w, .42, .06, x, .06)),
+    H('keys', 8.9, 2.72, .16, 0, -3.02), H('ctrl', 1.12, .5, .07, -3.72, .06), disc(sr, L.spkL[0], L.spkL[1]), disc(sr, L.spkR[0], L.spkR[1]), ...RACK.map(y => H('rack', 7.86, .64, .08, 0, y)), H('ctrl', 4.465, .5, .07, -2.1725, -.84), ...SRC.map(([, , x, w]) => H('ctrl', w, .42, .06, x, .06)),
     H('tune', 7.5, .86, .1, -.64, 0), H('tune', 1.06, .6, .08, 3.86, 0), ...UTIL.map(([, , x, y]) => H('util', .78, .34, .06, x, y)), ...[0, 1, 2, 3, 4].map(i => H('tune', 1.5, .4, .07, (i - 2) * 1.72, -.78)));
   const plate = mesh(ext(face, .34, .045, 3, 24), SK.panel, cabinet, 0, 0, 0, !SK.clear); if (!SK.clear) plate.renderOrder = -1; // front first, so nothing hidden behind it is ever shaded
 
@@ -147,7 +147,7 @@ const buildCabinet = L => {
     T('POWER', 2.2, 9.98, .19, { sp: .03, cond: 1 }); T('ON', 3.4, 10.26, .16, { cond: 1, a: 'left' }); T('OFF', 3.4, 9.7, .16, { cond: 1, a: 'left' });
     at('vuL'); T('LEFT', -VUX, .72, .175, { cond: 1, sp: .05 }); at('vuR'); T('RIGHT', VUX, .72, .175, { cond: 1, sp: .05 }); at('vfd'); T('PEAK SPECTRUM', 0, .72, .175, { cond: 1, sp: .05 });
     at('ctrl'); T('TAPE COUNTER', -4.3, .43, .165, { cond: 1, sp: .03, a: 'left' }); T('RESET', -2.62, .43, .165, { cond: 1, sp: .03 });
-    [['CLEAN', -3.72], ['STADIUM', -2.17], ['OLD RADIO', -.62]].forEach(([s, x]) => T(s, x, -1.27, .19, { cond: 1, sp: .03 }));
+    ['CLEAN', 'STADIUM', 'OLD RADIO', 'PHONE'].map((s, i) => [s, -3.89 + i * 1.145]).forEach(([s, x]) => T(s, x, -1.27, .19, { cond: 1, sp: .03 }));
     for (const [, n, x] of SRC) T(n, x, .43, .165, { cond: 1, sp: .03 });
     for (const [n, y] of [['BASS', .19], ['TREBLE', -.82]]) { for (let i = 0; i <= 10; i++) { const a = (225 - i * 27) * PI / 180, r2 = i === 5 ? .46 : .43; line(.98 + cos(a) * .39, y + sin(a) * .39, .98 + cos(a) * r2, y + sin(a) * r2, i === 5 ? .026 : .014) } T(n, .98, y - .43, .14, { cond: 1, sp: .02 }) }
     // volume scale
@@ -184,7 +184,7 @@ P = SEC.bay;
 // ---------- cassette bay: deck plate, spindles, capstans, heads ----------
 const HX = 1.61, CY = 6.5, HY = CY + .15, DOORY = 3.08;
 well(BAY[2] + .1, BAY[3] + .1, 1.7, BAY[0], BAY[1]);
-const bayLight = new THREE.PointLight('#ffb45c', 0, 11, 1.6); bayLight.position.set(0, 9, -.35); P.add(bayLight);
+const bayLight = new THREE.PointLight('#ffb45c', 0, 11, 1.6); bayLight.position.set(0, 9, -.35); P.add(bayLight); const screenLight = new THREE.PointLight('#7fb0ff', 0, 60, 1.7); scene.add(screenLight);
 {
   const plate = rr(8.7, 6.05, .1, 0, BAY[1]); plate.holes.push(disc(.42, -HX, HY), disc(.42, HX, HY), hole(4.2, 1.1, .1, 0, 3.98));
   mesh(ext(plate, .1, .02), std({ color: '#5d5953', metalness: 1, roughness: .5, roughnessMap: brushedR }), P, 0, 0, -1.3);
@@ -357,11 +357,12 @@ const drums = [0, 1, 2].map(i => {
 mesh(ext(rr(1.08, .46, .05), .03, .008), M.glass, P, -3.72, .06, -.03, false, false);
 const resetBtn = group(P, -2.62, .06, 0); mesh(lathe([[.2, 0], [.27, 0], [.27, .06], [.23, .1], [.2, .06]], 32), M.chrome, resetBtn); const resetCap = mesh(lathe([[.18, -.15], [.18, .15], [.14, .19], [0, .2]], 32), M.black, resetBtn);
 
-// ---------- sound selector: three interlocked lamp buttons ----------
-const modeBtns = ['clean', 'stadium', 'radio'].map((id, i) => { const x = -3.72 + i * 1.55; well(1.36, .5, .7, x, -.84, -.05);
-  const g = group(P, x, -.84, 0), m = phy({ color: '#8a4a16', roughness: .3, emissive: ['#ffb454', '#ffb454', '#ffb454'][i], emissiveIntensity: 0, clearcoat: .6, clearcoatRoughness: .15 });
-  mesh(new RoundedBoxGeometry(1.26, .4, .7, 4, .06), M.steel, g, 0, 0, -.1); const lens = mesh(new RoundedBoxGeometry(1.0, .16, .1, 3, .04), m, g, 0, 0, .25, false);
-  return { id, g, m, x: 0, v: 0, lamp: 0, glow: glow(P, x, -.84, .32, 2.2, '#ff9a34') } });
+// ---------- sound selector: four interlocked lamp buttons ----------
+const MX = i => -3.89 + i * 1.145; well(4.465, .5, .7, -2.1725, -.84, -.05); // one long opening for the whole row
+const modeBtns = ['clean', 'stadium', 'radio', 'phone'].map((id, i) => { const x = MX(i);
+  const g = group(P, x, -.84, 0), m = phy({ color: '#8a4a16', roughness: .3, emissive: '#ffb454', emissiveIntensity: 0, clearcoat: .6, clearcoatRoughness: .15 });
+  mesh(new RoundedBoxGeometry(1.06, .4, .7, 4, .06), M.steel, g, 0, 0, -.1); const lens = mesh(new RoundedBoxGeometry(.76, .16, .1, 3, .04), m, g, 0, 0, .25, false);
+  return { id, g, m, x: 0, v: 0, lamp: 0, glow: glow(P, x, -.84, .32, 1.8, '#ff9a34') } });
 
 // ---------- knobs: volume, bass, treble ----------
 const KR = .92;
@@ -492,7 +493,7 @@ let saveT = 0; const save = () => { clearTimeout(saveT); saveT = setTimeout(save
 
 tapes.forEach(t => { t.pos = 0; t.buf = null; t.angle = [0, 0]; t.seat = 'rack'; t.kind = t.i < 3 ? 'song' : 'empty'; t.other = null });
 const D = { power: false, onAt: 0, run: null, cur: 0, busy: false, queued: null, doorOpen: false, doorA: 0, doorV: 0, speed: 0, motor: 0, count: 0, resetting: false, bat: { x: -1, v: 0 }, reset: { x: 0, v: 0, held: false }, bridge: { x: 0, v: 0 }, pinch: { x: 0, v: 0 }, volume: MEM.volume, knob: MEM.volume, engage: 0, track: 0, next: null, seek: null, heard: 0, adding: '', loading: false,
-  src: 'tape', freq: MEM.freq, needle: { x: MEM.freq, v: 0 }, spin: 0, near: 0, msg: null, night: MEM.night, nightV: MEM.night ? 1 : 0, sleep: 0, sleepEnd: 0, rec: null, jam: null, playT: 0 };
+  src: 'tape', freq: MEM.freq, needle: { x: MEM.freq, v: 0 }, spin: 0, near: 0, msg: null, night: MEM.night, nightV: MEM.night ? 1 : 0, phoneV: 0, phoneSet: 0, screen: 0, sleep: 0, sleepEnd: 0, rec: null, jam: null, playT: 0 };
 tapes[0].seat = 'door';
 let T = 0, awake = 0, shadowDirty = true, timers = [];
 const wake = (s = 1.2) => { awake = max(awake, T + s) };
@@ -586,7 +587,7 @@ const flip = async () => {
 const turnOver = t => { const p = t.pos / songLen(t); t.side = t.side === 'A' ? 'B' : 'A'; t.pos = (1 - p) * songLen(t); t.buf = null; t.angle = [0, 0]; t.relabel(SONGS[t.i][t.side][0]); t.wind(1 - p); t.cue = true; buffer(t) }; // the reels swap places, as they do
 
 const setPower = on => { D.power = on; D.onAt = T; Sound.init(); Sound.fx('power'); Sound.setPower(on); if (!on) { if (D.src === 'line') setSource('tape'); release('rec'); Sound.fmPower(false); D.sleep = 0; Sound.setFade(1) } navigator.vibrate?.(8); wake(3); say(on ? 'Power on' : 'Power off') };
-const setMode = m => { Sound.init(); Sound.setMode(m); Sound.fx('button'); MEM.mode = m; save(); wake(2); say((m === 'radio' ? 'old radio' : m) + ' sound') };
+const setMode = m => { Sound.init(); Sound.setMode(m); Sound.fx('button'); MEM.mode = m; save(); wake(2); say({ radio: 'old radio sound', phone: "playing on someone's phone" }[m] || m + ' sound') };
 const setVolume = v => { const a = floor(D.volume * 20); D.volume = MEM.volume = clamp(v); if (floor(D.volume * 20) !== a) Sound.fx('detent'); Sound.setVolume(D.volume); Sound.fmMix(); save(); wake() };
 const TONE = { bass: bassKnob, treble: trebleKnob };
 const setTone = (k, v) => { v = clamp(v); if (abs(v - .5) < .035) v = .5; if (floor(v * 10) !== floor(MEM[k] * 10) || (v === .5) !== (MEM[k] === .5)) Sound.fx('detent'); MEM[k] = v; Sound.setTone(k, v * 2 - 1); save(); wake() };
@@ -821,7 +822,7 @@ const pocket = async () => { if (!POCKET || !document.hidden || moving || D.rec 
   if (!Sound.pocket && (Sound.printed() || away > 12)) { moving = true; try { Sound.fmPocket(true); if (await Sound.toPocket() && !document.hidden) { moving = false; return surface() } } finally { moving = false } }
   if (Sound.pocket) { const o = D.cur === 3 && own.buf; if (o && !o.url && o.file && Sound.isPlain()) { own.buf = light(o.file, o.duration, o); Sound.swapBuf(own.buf); if (D.next?.buf === o) D.next.buf = own.buf } const x = D.next?.buf; if (x && !x.url && x.file && x !== own.buf) D.next.buf = light(x.file, x.duration, x); if (Sound.isPlain() || D.src === 'fm' && Sound.fmPlain() || D.run === null && D.src === 'tape') Sound.rest() } };
 const surface = async () => { if (moving) return; if (shrunk) { shrunk = false; size() } shadowDirty = true; wake(2); D.playT = min(D.playT, 60); await Sound.fromPocket(); Sound.fmPocket(false); mediaWas = ''; media() };
-let beat = 0, beatT = 0; const heartbeat = () => { const now = Date.now(); if (now - beatT < 900) return; beatT = now; checkSleep(); syncLink(); media(); printNow(); if (++beat % 5 === 0 && D.run) saveSpot(); if (beat % 20 === 0) Sound.fmRetry(); Sound.fmWatch(); if (D.power && beat % 3 === 0 && (D.run === 'play' || D.src === 'fm')) Sound.resume(); // the sound engine was stopped by a call or another app: start it again if (asleep && D.power && !document.hidden) wake(.02); // resting: one look a second is plenty
+let beat = 0, beatT = 0; const heartbeat = () => { const now = Date.now(); if (now - beatT < 900) return; beatT = now; checkSleep(); syncLink(); media(); printNow(); if (++beat % 5 === 0 && D.run) saveSpot(); if (beat % 20 === 0) Sound.fmRetry(); Sound.fmWatch(); if (D.power && beat % 3 === 0 && (D.run === 'play' || D.src === 'fm')) Sound.resume(); /* the sound engine was stopped by a call or another app: start it again */ if (asleep && D.power && !document.hidden) wake(.02); // resting: one look a second is plenty
   if (document.hidden && Sound.ac) { for (let i = 0; i < 20; i++) step(.05); pocket() } };
 Sound.onTick = () => { if (document.hidden) heartbeat() }; Sound.onBlocked = () => { Sound.pocket = false; Sound.resume() }; addEventListener('online', () => Sound.fmRetry());
 addEventListener('pagehide', saveSpot); document.addEventListener('freeze', saveSpot); document.addEventListener('visibilitychange', () => { if (document.hidden) { gone = Date.now(); saveSpot(); pocket() } else surface() });
@@ -953,7 +954,10 @@ const signals = dt => {
   presetBtns.forEach(b => { const on = D.src === 'fm' && MEM.presets[b.i] != null && abs(MEM.presets[b.i] - D.freq) < .02; button(b, +on, LAMPS.mode.v); b.m.emissiveIntensity = n * .8 * (.12 + .88 * LAMPS.mode.v); b.dot.color.setRGB(.16 + b.lamp * LAMPS.mode.v * .84, .08 + b.lamp * LAMPS.mode.v * .6, .03 + b.lamp * LAMPS.mode.v * .25) });
   const dl = LAMPS.dial.v * (D.src === 'fm' ? 1 : .42), DL = .07 + dl * .98; dialM.color.setRGB(DL, DL * mix(.62, .97, dl), DL * mix(.36, .9, dl));
   // night: the room goes dark, the lamps and lettering carry it
-  if (n !== D.nightSet) { D.nightSet = n; scene.environmentIntensity = mix(.82, .075, n); sun.intensity = mix(2, .05, n); windowLight.opacity = 1 - n; shadowDirty = true }
+  // phone sound: the room dims and a screen glows from the side the music comes from
+  const away = +(Sound.mode === 'phone' && D.power), ph = D.phoneV += (away - D.phoneV) * (1 - exp(-dt / .5)); if (abs(away - ph) > .004) wake(.4); else D.phoneV = away;
+  if (n !== D.nightSet || ph !== D.phoneSet) { if (n !== D.nightSet) shadowDirty = true; D.nightSet = n; D.phoneSet = ph; scene.environmentIntensity = mix(mix(.82, .36, ph), .075, n); sun.intensity = mix(mix(2, .75, ph), .05, n); windowLight.opacity = (1 - n) * (1 - ph * .75) }
+  D.screen += (level - D.screen) * min(1, dt * 7); screenLight.intensity = ph * (LAY.wide ? mix(150, 90, n) : mix(125, 75, n)) * (.62 + min(1, D.screen) * .75); screenLight.position.set(-LAY.PW * .55 + sin(T * .9) * .25, sin(T * .63) * .3 + (LAY.wide ? -1 : 6), LAY.wide ? 6.5 : 7.5);
   bayLight.intensity *= 1 + n * 1.6; const lit = n * (.12 + .88 * LAMPS.mode.v); keys.forEach(k => k.m.emissiveIntensity = lit * (k.latched ? 1.5 : .75)); glowM.opacity = min(1, lit * 1.05); pointerM.emissiveIntensity = lit * .9;
   vus.forEach((m, i) => m.glow.material.opacity = n * LAMPS[i ? 'vuR' : 'vuL'].v * .3); vfdGlow.material.opacity = n * LAMPS.vfd.v * .16; dialGlow.material.opacity = n * dl * .32;
   // spectrum with falling bars and held peaks
@@ -961,7 +965,7 @@ const signals = dt => {
   if (live) { Sound.an[0].getByteFrequencyData(freq); const hz = Sound.ac.sampleRate / 1024; for (let b = 0; b < 12; b++) { let m = 0; const a = max(1, floor(BANDS[b] / hz)), e = max(a + 1, BANDS[b + 1] / hz); for (let k = a; k < e && k < 512; k++) m = max(m, freq[k]); const v = D.power ? clamp((m - 62 + b * 3) / 178) : 0; VF.bars[b] = max(v, VF.bars[b] - dt * 2.4); if (v >= VF.peak[b]) { VF.peak[b] = v; VF.hold[b] = .7 } else if ((VF.hold[b] -= dt) < 0) VF.peak[b] = max(0, VF.peak[b] - dt * .9); if (VF.peak[b] > 0) act = true } }
   const [icon, time, foot] = panel(); if (act || lastVFD !== icon + time + foot) { lastVFD = icon + time + foot; drawVFD(icon, time, foot); if (act) wake(.3) }
   // speaker cones follow the bass
-  let x = 0; if (live) { Sound.low.getFloatTimeDomainData(low); let hi = 0; for (let i = 128; i < 256; i++) if (abs(low[i]) > abs(hi)) hi = low[i]; x = clamp(hi * 1.1, -1, 1) * min(1.3, D.volume * 1.5) }
+  let x = 0; if (live) { Sound.low.getFloatTimeDomainData(low); let hi = 0; for (let i = 128; i < 256; i++) if (abs(low[i]) > abs(hi)) hi = low[i]; x = clamp(hi * 1.1, -1, 1) * min(1.3, D.volume * 1.5) * (1 - D.phoneV) }
   speakers.forEach(p => { p.x += (x - p.x) * min(1, dt * 40); p.cone.position.z = p.x * .16; p.sur.scale.z = 1 + p.x * .5 });
 };
 
@@ -978,7 +982,7 @@ Object.values(SEC).forEach(s => bake(s, movers)); bake(pencilIn, []); lampBtns.c
 // ---------- pointer ----------
 const hits = [], hit = (sec, w, h, d, x, y, z, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d)); m.position.set(x, y, z); m.visible = false; m.userData = o; SEC[sec].add(m); hits.push(m); return m };
 KEYS.forEach((id, i) => hit('keys', KP, 2.75, .7, (i - 3) * KP, -3.02, 0, { down: () => press(id), up: lift }));
-modeBtns.forEach((b, i) => hit('ctrl', 1.5, .95, .5, -3.72 + i * 1.55, -.96, .1, { down: () => { b.held = true; setMode(b.id) }, up: () => { b.held = false; wake() } }));
+modeBtns.forEach((b, i) => hit('ctrl', 1.14, .95, .5, MX(i), -.96, .1, { down: () => { b.held = true; setMode(b.id) }, up: () => { b.held = false; wake() } }));
 hit('head', 1.7, 1.5, .8, 3.0, 9.98, .5, { power: 1, down: () => setPower(!D.power) }); hit('ctrl', .95, .8, .5, -2.68, .1, .1, { down: doReset, up: () => { D.reset.held = false; wake() } });
 hit('ctrl', 2.2, 2.1, .8, 3.02, -.45, .4, { knob: true });
 hit('ctrl', 1.1, .95, .5, .98, .12, .2, { tone: 'bass' }); hit('ctrl', 1.1, .95, .5, .98, -.86, .2, { tone: 'treble' });
@@ -1013,7 +1017,7 @@ canvas.addEventListener('wheel', e => { const o = pick(e), d = -e.deltaY / 1500;
 const btn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { fn(); Sound.resume() }; $('sr').appendChild(b) };
 for (const [id, n] of [['play', 'Play'], ['rec', 'Record'], ['pause', 'Pause'], ['stop', 'Stop'], ['rew', 'Rewind'], ['ff', 'Fast forward'], ['eject', 'Eject']]) btn(n, () => { press(id); setTimeout(lift, 140) });
 ['Night Drive', 'Sunny Side', 'Rainy Day', 'Your tapes'].forEach((n, i) => btn(n, () => pickTape(i)));
-['clean', 'stadium', 'radio'].forEach(m => btn(m[0].toUpperCase() + m.slice(1) + ' sound', () => setMode(m)));
+['clean', 'stadium', 'radio', 'phone'].forEach(m => btn(m[0].toUpperCase() + m.slice(1) + ' sound', () => setMode(m)));
 btn('Volume down', () => { Sound.init(); setVolume(D.volume - .1) }); btn('Volume up', () => { Sound.init(); setVolume(D.volume + .1) }); btn('Power', () => setPower(!D.power)); btn('Turn the cassette over', async () => { if (!D.doorOpen) await toggleDoor(true); await flip(); await toggleDoor(false) }); btn('Tape', () => setSource('tape')); btn('FM radio', () => setSource('fm')); if (LINE) btn('Line in from another tab', openLine); btn('Next station', () => { const s = STATIONS.find(x => x.f > D.freq + .05) || STATIONS[0]; setFreq(s.f) });
 for (const k of ['bass', 'treble']) for (const [w, d] of [['less', -.1], ['more', .1]]) btn(k[0].toUpperCase() + k.slice(1) + ' ' + w, () => { Sound.init(); setTone(k, MEM[k] + d) });
 btn('Night mode', () => setNight(!D.night)); btn('Shuffle', ACT.shuffle); btn('Repeat', ACT.repeat); btn('Battery saver', ACT.eco); btn('Setup', () => showSetup()); for (let i = 0; i < 5; i++) { btn('Preset ' + (i + 1), () => { Sound.init(); preset(i) }); btn('Save station to preset ' + (i + 1), () => { Sound.init(); keepPreset(i) }) } btn('Sleep timer', nextSleep); btn('Wind the jammed tape', () => crank(1)); btn('Reset counter', () => { doReset(); setTimeout(() => D.reset.held = false, 140) });
