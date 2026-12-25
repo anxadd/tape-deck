@@ -73,7 +73,7 @@ function startWatch({ path, regions }) {
   const frame = () => {
     if (!run) return;
     scrollers.forEach((n, i) => { const [t, l] = pos(n); maxDev[i] = Math.max(maxDev[i], Math.abs(t - start[i][0]), Math.abs(l - start[i][1])); });
-    for (const n of overlays) { if (!was.has(n)) was.set(n, false); if (shown(n)) seen.set(n, true); }
+    for (const n of overlays) { if (!was.has(n)) was.set(n, false); if (shown(n)) seen.set(n, getComputedStyle(n).pointerEvents); }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -87,7 +87,7 @@ function startWatch({ path, regions }) {
     const a = document.activeElement;
     const focus = editable(a) && !(el && (el === a || el.contains(a) || (el.tagName === 'LABEL' && el.control === a))) ? (a.id ? '#' + a.id : pathOf(a)) : null;
     const flash = [];
-    for (const [n] of seen) if (!was.get(n) && !shown(n) && !n.closest('[role=status],[role=alert],[aria-live]') && getComputedStyle(n).pointerEvents !== 'none') flash.push(n.id ? '#' + n.id : (n.className && typeof n.className === 'string' ? '.' + n.className.split(' ')[0] : pathOf(n)));
+    for (const [n, pe] of seen) if (!was.get(n) && !shown(n) && pe !== 'none' && !(n.isConnected && n.closest('[role=status],[role=alert],[aria-live]'))) flash.push(n.id ? '#' + n.id : (n.className && typeof n.className === 'string' ? '.' + n.className.split(' ')[0] : pathOf(n)));
     const move = [];
     regionEls.forEach((n, i) => { if (!n.isConnected || !shown(n)) return; const b = box(n), o = boxes0[i]; const d = Math.max(...b.map((v, k) => Math.abs(v - o[k]))); if (d > 2) move.push({ who: n === el ? 'the tapped control' : (n.id ? '#' + n.id : n.tagName.toLowerCase() + (typeof n.className === 'string' && n.className ? '.' + n.className.split(' ')[0] : '')), sel: n.id ? '#' + n.id : null, from: o.map(Math.round), to: b.map(Math.round) }); });
     const clicks = ev.filter((e) => e.type === 'click');

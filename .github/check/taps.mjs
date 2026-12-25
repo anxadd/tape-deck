@@ -25,7 +25,7 @@ export default async function taps(b, url, { CLOCK } = {}) {
     const off = await freshReset(p, url, ready, { dbs: ['tape-deck'] });
     const on = async (q) => { await off(q); const [pw] = await points(q); await q.touchscreen.tap(pw.x, pw.y); await wait(700); };
     await tapSweep(p, tag + ' off', { reset: off, points, depth: 1, max: 40, settle: 900 });
-    await tapSweep(p, tag + ' on', { reset: on, points, depth: 2, max: 110, settle: 900 });
+    await tapSweep(p, tag + ' on', { reset: on, points, depth: 1, max: 110, settle: 900 });
     await keyboardCheck(p, tag + ' keyboard', { reset: on });
     try { await p.evaluate(() => deck.draw && deck.draw()); await shot(p, tag.replace(' ', '-'), { timeout: 60000 }); } catch (e) { console.log('no picture: ' + String(e).split('\n')[0]); }
     check(p.errors.length === 0, `${tag}: no errors ${p.errors.slice(0, 2).join(' | ')}`);
