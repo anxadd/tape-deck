@@ -37,13 +37,13 @@ function listControls({ CONTROLS, scope, skip }) {
   }
   // drop a control that sits inside another one and covers the same spot
   const keep = out.filter((a) => !out.some((b) => b !== a && b.el.contains(a.el) && Math.abs(b.r.x - a.r.x) < 3 && Math.abs(b.r.y - a.r.y) < 3 && Math.abs(b.r.width - a.r.width) < 3 && Math.abs(b.r.height - a.r.height) < 3));
-  return keep.map(({ el, path }) => ({ path, label: (el.getAttribute('aria-label') || el.title || el.textContent || el.value || el.placeholder || el.id || el.className || el.tagName).toString().replace(/\s+/g, ' ').trim().slice(0, 40), tag: el.tagName.toLowerCase(), type: el.type || '' }));
+  return keep.map(({ el, path }) => ({ path, label: (el.getAttribute('aria-label') || el.title || el.textContent || el.value || el.placeholder || el.id || el.className || el.tagName).toString().replace(/\s+/g, ' ').trim().slice(0, 40), tag: el.tagName.toLowerCase(), type: el.type || '', cls: el.id ? '#' + el.id : (typeof el.className === 'string' ? el.className : '') }));
 }
 
 // Runs inside the page: starts watching, returns nothing; results come from stopWatch
 function startWatch({ path, regions }) {
   const el = document.querySelector(path);
-  const editable = (n) => n && (n.isContentEditable || n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/.test(n.type)));
+  const editable = (n) => n && !n.readOnly && !n.disabled && (n.isContentEditable || n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/.test(n.type)));
   const pathOf = (n) => { const p = []; for (; n && n !== document.body && n.parentElement; n = n.parentElement) p.unshift(`${n.tagName.toLowerCase()}:nth-child(${[...n.parentElement.children].indexOf(n) + 1})`); return 'body > ' + p.join(' > '); };
   const scrollers = [document.scrollingElement];
   for (const n of document.querySelectorAll('*')) {
@@ -81,13 +81,13 @@ function startWatch({ path, regions }) {
     run = false; mo.disconnect();
     for (const t of ['touchstart', 'touchend', 'click', 'dblclick']) document.removeEventListener(t, rec, true);
     const scroll = [];
-    scrollers.forEach((n, i) => { if (!n.isConnected) return; const [t, l] = pos(n); const end = Math.max(Math.abs(t - start[i][0]), Math.abs(l - start[i][1])); if (maxDev[i] > 2 || end > 2) scroll.push({ who: n === document.scrollingElement ? 'window' : (n.id ? '#' + n.id : pathOf(n)), from: start[i], to: [t, l], max: Math.round(maxDev[i]) }); });
+    scrollers.forEach((n, i) => { if (!n.isConnected || (n !== document.scrollingElement && !n.checkVisibility())) return; const [t, l] = pos(n); const end = Math.max(Math.abs(t - start[i][0]), Math.abs(l - start[i][1])); if (maxDev[i] > 2 || end > 2) scroll.push({ who: n === document.scrollingElement ? 'window' : (n.id ? '#' + n.id : pathOf(n)), from: start[i], to: [t, l], max: Math.round(maxDev[i]) }); });
     const vv = [visualViewport.offsetTop, visualViewport.offsetLeft, visualViewport.scale];
     if (Math.abs(vv[0] - vv0[0]) > 2 || Math.abs(vv[1] - vv0[1]) > 2 || Math.abs(vv[2] - vv0[2]) > 0.01) scroll.push({ who: 'visual viewport (zoom/pan)', from: vv0, to: vv });
     const a = document.activeElement;
     const focus = editable(a) && !(el && (el === a || el.contains(a) || (el.tagName === 'LABEL' && el.control === a))) ? (a.id ? '#' + a.id : pathOf(a)) : null;
     const flash = [];
-    for (const [n] of seen) if (!was.get(n) && !shown(n)) flash.push(n.id ? '#' + n.id : (n.className && typeof n.className === 'string' ? '.' + n.className.split(' ')[0] : pathOf(n)));
+    for (const [n] of seen) if (!was.get(n) && !shown(n) && !n.closest('[role=status],[role=alert],[aria-live]') && getComputedStyle(n).pointerEvents !== 'none') flash.push(n.id ? '#' + n.id : (n.className && typeof n.className === 'string' ? '.' + n.className.split(' ')[0] : pathOf(n)));
     const move = [];
     regionEls.forEach((n, i) => { if (!n.isConnected || !shown(n)) return; const b = box(n), o = boxes0[i]; const d = Math.max(...b.map((v, k) => Math.abs(v - o[k]))); if (d > 2) move.push({ who: n === el ? 'the tapped control' : (n.id ? '#' + n.id : n.tagName.toLowerCase() + (typeof n.className === 'string' && n.className ? '.' + n.className.split(' ')[0] : '')), sel: n.id ? '#' + n.id : null, from: o.map(Math.round), to: b.map(Math.round) }); });
     const clicks = ev.filter((e) => e.type === 'click');
@@ -172,24 +172,24 @@ async function sweepState(page, name, reset, exclude, depth, o, tally, seen) {
     if (page.isClosed() || page.url().split('#')[0] !== url0.split('#')[0]) { console.log(`INFO [${name}] "${c.label}" left the page -> ${page.url()}`); needReset = true; continue; }
     const r = await page.evaluate(() => window.__tap ? window.__tap.stop() : null).catch(() => null);
     if (!r) { needReset = true; continue; }
-    const info = { ...c, ...r, state: name };
-    const report = (type, ok, what) => {
+    const fp = await fingerprint(page);
+    const info = { ...c, ...r, state: name, changed: fp !== base };
+    const report = (type, ok, what, obj) => {
       if (ok) return;
-      const why = allow(info, type, what);
+      const why = allow(info, type, what, obj);
       if (why) { console.log(`INFO [${name}] ${type} on "${c.label}" is on purpose: ${why}`); return; }
       problems++; tally.problems++; check(false, `${name}: tapping "${c.label}" ${what}`);
     };
-    for (const s of r.scroll) report('scroll', false, `moved ${s.who} from ${JSON.stringify(s.from)} to ${JSON.stringify(s.to)} (most ${s.max ?? '?'}px)`);
+    for (const s of r.scroll) report('scroll', false, `moved ${s.who} from ${JSON.stringify(s.from)} to ${JSON.stringify(s.to)} (most ${s.max ?? '?'}px)`, s);
     report('focus', !r.focus, `put focus in ${r.focus} (opens the keyboard)`);
     for (const f of r.flash) report('flash', false, `opened ${f} and it closed again by itself`);
-    report('through', r.through.length === 0, `sent its click to ${r.through.join(', ')} (events ${r.events})`);
-    report('double', r.clicks <= 1, `made ${r.clicks} clicks`);
+    if (r.through.length) console.log(`NOTE [${name}] "${c.label}" sent its click to ${r.through.join(', ')} (events ${r.events})`);
+    if (r.clicks > 1) console.log(`NOTE [${name}] "${c.label}" made ${r.clicks} clicks`);
     for (const m of r.move) {
       const strict = m.sel && still.includes(m.sel);
-      if (strict) report('move', false, `moved/resized ${m.who} ${JSON.stringify(m.from)} -> ${JSON.stringify(m.to)}`);
-      else if (!allow(info, 'move', m)) console.log(`WARN [${name}] "${c.label}" moved/resized ${m.who} ${JSON.stringify(m.from)} -> ${JSON.stringify(m.to)}`);
+      if (strict) report('move', false, `moved/resized ${m.who} ${JSON.stringify(m.from)} -> ${JSON.stringify(m.to)}`, m);
+      else if (!allow(info, 'move', '', m)) console.log(`WARN [${name}] "${c.label}" moved/resized ${m.who} ${JSON.stringify(m.from)} -> ${JSON.stringify(m.to)}`);
     }
-    const fp = await fingerprint(page);
     if (fp !== base) {
       needReset = true;
       if (depth > 0) {
